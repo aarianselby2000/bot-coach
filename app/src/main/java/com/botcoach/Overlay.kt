@@ -51,7 +51,13 @@ class Shown(
     val options: List<Option> = emptyList(), val last: String? = null, val grade: Grade? = null, val better: String? = null,
     val accuracy: Int? = null, val counts: Map<Grade, Int> = emptyMap(), val help: Help = Help.ARROW, val marks: Marks? = null, val failed: Boolean = false, val simple: Boolean = false, val busy: Boolean = false,
     val hand: Hand? = null, val byHand: Boolean = false,          // moves are tapped in, because Bot Coach can't see the game
+    val real: Real? = null,                                        // ...on Chess.com's own board
+    val lining: android.graphics.RectF? = null,                    // the line-up grid is up, starting here
 )
+
+/** The same, with the line-up grid up. */
+fun Shown.copyLining(r: android.graphics.RectF) = Shown(state, note, foe, sign, score, whiteAhead, yours, move, piece, result, options, last, grade, better,
+    accuracy, counts, help, null, failed, simple, busy, hand, byHand, real, r)
 
 class Ui { var shown by mutableStateOf(Shown(State.OFF)); var open by mutableStateOf(false) }
 
@@ -59,26 +65,28 @@ class Acts(
     val tap: () -> Unit = {}, val drag: (Float, Float) -> Unit = { _, _ -> }, val yes: () -> Unit = {}, val no: () -> Unit = {},
     val start: () -> Unit = {}, val stop: () -> Unit = {}, val reset: () -> Unit = {}, val share: () -> Unit = {}, val help: (Help) -> Unit = {}, val report: () -> Unit = {},
     val hand: () -> Unit = {}, val color: (Boolean) -> Unit = {}, val square: (Int) -> Unit = {}, val promote: (Int) -> Unit = {}, val undo: () -> Unit = {}, val size: () -> Unit = {},
+    val hold: () -> Unit = {}, val catch: () -> Unit = {}, val real: (Int) -> Unit = {}, val other: () -> Unit = {}, val line: () -> Unit = {}, val mini: () -> Unit = {},
+    val lined: (android.graphics.RectF) -> Unit = {}, val unline: () -> Unit = {},
 )
 
 @Composable
 fun Overlay(ui: Ui, a: Acts) = Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Pill(ui.shown, a)
     if (ui.open) Column(
-        Modifier.width((ui.shown.hand?.let { Hand.WIDTHS[it.size] + 28 } ?: 304).dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
+        Modifier.width((ui.shown.hand?.takeIf { ui.shown.real == null }?.let { Hand.WIDTHS[it.size] + 28 } ?: 304).dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        when (ui.shown.state) { State.ASK -> Ask(ui.shown, a); State.ON -> ui.shown.hand?.let { TapCard(ui.shown, it, a) } ?: Coaching(ui.shown, a); else -> Off(ui.shown, a) }
+        when (ui.shown.state) { State.ASK -> Ask(ui.shown, a); State.ON -> ui.shown.hand?.let { h -> ui.shown.real?.let { RealCard(ui.shown, h, it, a) } ?: TapCard(ui.shown, h, a) } ?: Coaching(ui.shown, a); else -> Off(ui.shown, a) }
     }
 }
 
 @Composable
 private fun Pill(s: Shown, a: Acts) {
     val shape = RoundedCornerShape(11.dp)
-    val color = when (s.state) { State.ASK -> Color(0xFFB9791A); State.PERSON -> Color(0xFF9C3A31); else -> Tone.Panel }
+    val color = when (s.state) { State.ASK -> Color(0xFFB9791A); State.PERSON -> Color(0xFF9C3A31); else -> if (s.real?.catching == true) Color(0xFF2B6CB0) else Tone.Panel }
     Box(
         Modifier.background(Color(0xFF151412), shape).padding(bottom = 3.dp).background(color, shape).border(1.dp, Color(0x40FFFFFF), shape)
-            .pointerInput(a) { detectTapGestures { a.tap() } }
+            .pointerInput(a) { detectTapGestures(onLongPress = { a.hold() }) { a.tap() } }
             .pointerInput(a) { detectDragGestures { c, d -> c.consume(); a.drag(d.x, d.y) } }
             .padding(horizontal = 10.dp),
     ) {
@@ -88,6 +96,7 @@ private fun Pill(s: Shown, a: Acts) {
                 State.PERSON -> { PieceIcon(1, 20.dp); Say("Off") }
                 State.ASK -> { PieceIcon(1, 20.dp); Say("Is this a bot?") }
                 State.ON -> when {
+                    s.result == null && s.real?.catching == true -> { PieceIcon(1, 20.dp); Say(if (s.real.own && s.yours) "Tap your move" else "Tap the bot's move") }
                     s.result != null -> { PieceIcon(6, 20.dp, if (s.result == "You won!") Tone.Green else Tone.Soft); Say(s.result) }
                     s.score.isEmpty() -> { Spinner(16.dp); Say("Thinking") }
                     else -> {
@@ -129,7 +138,7 @@ private fun Ask(s: Shown, a: Acts) {
         Note(if (bot) "This looks like a bot game." else "I can't tell from the screen, so check before you answer.")
     }
     if (s.byHand) {
-        Note("Chess.com doesn't let me see this game, so you'll tap the moves in on a small board.")
+        Note("Chess.com doesn't let me see this game. I'll show Stockfish's move, and you tap in the bot's replies.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LipButton("Yes, I'm White", Modifier.weight(1f)) { a.color(true) }
             LipButton("Yes, I'm Black", Modifier.weight(1f)) { a.color(false) }

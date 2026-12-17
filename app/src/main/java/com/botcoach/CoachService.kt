@@ -80,6 +80,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var forced = false                                   // you chose that yourself
     private var pick = -1                                        // the piece you tapped, or -1
     private var promo: List<Int> = emptyList()                   // a pawn reached the end: the moves to pick from
+    private var real = false                                     // tapped in on Chess.com's own board, not the small one
+    private var catching = false                                 // your next taps on the board are a move
+    private var own = false                                      // ...and the first one is yours, not Stockfish's
+    private var first = -1                                       // the square tapped first
+    private var lining = false                                   // the line-up grid is up
     private var blind = 0                                        // screenshots Android refused in a row
     private var early: Tracker? = null                           // follows the moves made before you answer
     private var foe: String? = null
@@ -174,7 +179,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         if (code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
             if (blind < (if (wantAsk) 2 else 3)) return
             when {
-                state == State.ON -> { hand = true; pick = -1; note = "Chess.com stopped letting me see the game. Tap the moves in from here."; show(false) }
+                state == State.ON -> { hand = true; pick = -1; goReal(); note = "Chess.com stopped letting me see the game. Tap the moves in from here."; show(false) }
                 state == State.ASK -> if (!hand) { hand = true; wantBegin = false; show(false) }
                 wantAsk || (state == State.OFF && !asked) -> byHand(win)
             }
@@ -194,8 +199,42 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private fun startByHand(white: Boolean) {
         if (state != State.ASK || !hand) return
         track = Tracker(white, 128f, Pos.START, emptyList(), looks)
-        state = State.ON; note = ""; failed = false; pick = -1; promo = emptyList(); early = null
+        state = State.ON; note = ""; failed = false; pick = -1; promo = emptyList(); early = null; goReal()
         grades.clear(); better.clear(); engine.newGame(); ponder(); show(false)
+    }
+
+    /** Where Chess.com's board is, if you lined it up on this screen size. */
+    private fun spot(): RectF? = screen().let { Spot.load(prefs.spot, it.width(), it.height()) }
+    /** The whole screen, in the pixels the overlay windows use. */
+    private fun screen(): Rect = wm.maximumWindowMetrics.bounds.takeIf { !it.isEmpty } ?: resources.displayMetrics.let { Rect(0, 0, it.widthPixels, it.heightPixels) }
+    private fun goReal() { real = prefs.onBoard; catching = false; own = false; first = -1; lining = real && spot() == null }
+
+    /** The floating button, on Chess.com's board: you played Stockfish's move, so the next taps are the bot's reply. Again: never mind. */
+    private fun catchStart() {
+        val t = track ?: return; if (!hand || !real || state != State.ON || t.now.over) return
+        note = ""; first = -1
+        if (catching) { catching = false; own = false; show(false); return }
+        if (lining || spot() == null) { lining = true; show(false); return }
+        if (t.yourTurn && !own) {
+            val m = if (help != Help.RATE) best(t) else null
+            if (m == null) { own = true }                         // no move of Stockfish's to assume: yours comes first
+            else { t.play(m); ponder() }
+        }
+        catching = true; show(false)
+    }
+
+    /** A tap on Chess.com's board while catching. Two squares make a move, in either order. */
+    private fun realTap(q: Int) {
+        val t = track ?: return; if (!hand || !real || !catching || state != State.ON || t.now.over) return
+        note = ""; promo = emptyList()
+        if (first < 0 || first == q) { first = if (first == q) -1 else q; show(false); return }
+        val ms = Spot.moves(t.now, first, q); first = -1
+        when {
+            ms.isEmpty() -> note = "That isn't a move ${if (t.yourTurn) "you" else "the bot"} can make. Tap the two squares again."
+            ms.size > 1 -> promo = ms
+            else -> enter(t, ms[0])
+        }
+        show(false)
     }
 
     private fun best(t: Tracker): Int? = if (!t.yourTurn) null else engine.known[t.game()]?.let { t.order(it.lines).firstOrNull() }?.pv?.firstOrNull()?.let { t.now.find(it) }
@@ -219,7 +258,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         show(false)
     }
 
-    private fun enter(t: Tracker, m: Int) { t.play(m); pick = -1; promo = emptyList(); note = ""; ponder(); show(false) }
+    private fun enter(t: Tracker, m: Int) {
+        t.play(m); pick = -1; promo = emptyList(); note = ""; first = -1
+        if (t.yourTurn || t.now.over) { catching = false; own = false }           // the bot's reply is in: back to the arrow
+        ponder(); show(false)
+    }
 
     internal fun look(b: Bitmap, area: Rect, win: AccessibilityWindowInfo?) {
         if (buf.size != b.width * b.height) buf = IntArray(b.width * b.height)
@@ -246,6 +289,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         noBoard = 0; rect = found
         val k = area.width().toFloat() / b.width
         onScreen = RectF(area.left + found.x * k, area.top + found.y * k, area.left + (found.x + found.size) * k, area.top + (found.y + found.size) * k)
+        onScreen?.let { o -> if (spot()?.let { abs(it.left - o.left) + abs(it.top - o.top) + abs(it.width() - o.width()) > 3 } != false && steady > 2) saveSpot(o) }
         val s = Vision.read(img, found); seen = s
         val split = track?.split ?: Vision.split(s) ?: 140f
         val key = Vision.occ(s, split, true).joinToString("")
@@ -378,7 +422,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         return null
     }
 
-    private fun stop() { wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0; hand = false; forced = false; pick = -1; promo = emptyList() }
+    private fun stop() { real = false; catching = false; own = false; first = -1; lining = false; wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0; hand = false; forced = false; pick = -1; promo = emptyList() }
 
     private fun follow(g: Img, r: Board, s: Array<Seen>) {
         val t = track ?: return
@@ -459,7 +503,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             State.OFF, State.PERSON -> Shown(state, note, failed = failed, busy = wantAsk)
             State.ASK -> Shown(state, foe = foe, sign = sign, busy = wantBegin, byHand = hand)
             State.ON -> if (t == null) return else coaching(t, if (board) area else null)
-        }
+        }.let { if (lining && state == State.ON) it.copyLining(spot() ?: onScreen ?: screen().let { b -> Spot.guess(b.width(), b.height()) }) else it }
         main.post { draw(v) }
     }
 
@@ -482,7 +526,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             counts = grades.values.groupingBy { it.first }.eachCount(), help = help,
             hand = if (!hand) null else Hand(t.now.b, low, m?.from, if (help == Help.ARROW) m?.to else null, t.moves.lastOrNull(), pick,
                 if (pick < 0) emptyList() else t.now.legal.filter { it.from == pick }.map { it.to }, promo.isNotEmpty(), t.moves.isNotEmpty(), prefs.mini, Prefs.ARROWS[prefs.arrow]),
-            marks = area?.let { r ->
+            real = if (!hand || !real) null else spot()?.let { sp -> Real(sp, catching, own, if (first >= 0) Vision.screen(first, low) else null, low) },
+            marks = (if (hand && real && !catching && !lining) spot() else area)?.let { r ->
                 Marks(r, m?.let { Vision.screen(it.from, low) }, if (help == Help.ARROW) m?.let { Vision.screen(it.to, low) } else null,
                     if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar && !simple) win else null, score, Prefs.ARROWS[prefs.arrow])
             },
@@ -496,12 +541,23 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private val ui = Ui()
     private var drawn: State? = null
     private var board = false                                    // the tap-in board is up
+    private var catcher: ComposeView? = null                     // takes your taps on Chess.com's board
+    private var caught: RectF? = null
+    private var grid: ComposeView? = null                        // the line-up grid
     private val at by lazy {
         params(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { x = prefs.p.getInt("x", dp(8)); y = prefs.p.getInt("y", dp(40)) }
     }
     internal val acts by lazy {
         Acts(
-            tap = { ui.open = !ui.open },
+            tap = { if (ui.open) ui.open = false else if (ui.shown.state == State.ON && ui.shown.real != null) h.post { catchStart() } else ui.open = true },
+            hold = { ui.open = !ui.open },
+            catch = { h.post { catchStart() } },
+            real = { q -> h.post { realTap(q) } },
+            other = { ui.open = false; h.post { track?.let { t -> if (real && t.yourTurn) { own = true; catching = true; first = -1; note = ""; show(false) } } } },
+            line = { ui.open = false; h.post { if (real) { lining = true; catching = false; first = -1; show(false) } } },
+            mini = { ui.open = false; h.post { prefs.onBoard = false; real = false; catching = false; lining = false; show(false) } },
+            lined = { r -> h.post { saveSpot(r); lining = false; show(false) } },
+            unline = { h.post { lining = false; if (spot() == null) { real = false; note = "Using the small board. Line up Chess.com's board from Settings any time." }; show(false) } },
             drag = { dx, dy ->
                 val m = wm.maximumWindowMetrics.bounds
                 at.x = (at.x + dx).toInt().coerceIn(0, m.width() - dp(80)); at.y = (at.y + dy).toInt().coerceIn(0, m.height() - dp(60))
@@ -520,8 +576,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             square = { q -> h.post { square(q) } },
             promote = { k -> h.post { track?.let { t -> promo.firstOrNull { it.promo == k }?.let { enter(t, it) } } } },
             undo = { h.post { if (hand) track?.let { t ->
-                if (pick < 0 && promo.isEmpty()) { t.undo(); grades.keys.removeAll { it >= t.moves.size }; ponder() }
-                pick = -1; promo = emptyList(); note = ""; show(false)
+                if (pick < 0 && promo.isEmpty() && first < 0) { t.undo(); grades.keys.removeAll { it >= t.moves.size }; ponder(); if (real) { catching = !t.yourTurn; own = false } }
+                pick = -1; promo = emptyList(); first = -1; note = ""; show(false)
             } } },
             size = { h.post { prefs.mini = (prefs.mini + 1) % 3; show(false) } },
             report = { h.post {
@@ -532,6 +588,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     }
 
     /** Looks for the board from scratch, then asks who you're playing. */
+    private fun saveSpot(r: RectF) = screen().let { prefs.spot = Spot.save(r, it.width(), it.height()) }
+
     private fun search() { wantAsk = true; asks = 0; blind = 0; rect = null; onScreen = null; lastKey = ""; failed = false; note = ""; show(false); again(0) }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -548,6 +606,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private fun hide() {
         layer?.let { try { wm.removeView(it) } catch (_: Exception) {} }; layer = null
         box?.let { try { wm.removeView(it) } catch (_: Exception) {} }; box = null
+        catcher?.let { try { wm.removeView(it) } catch (_: Exception) {} }; catcher = null; caught = null
+        grid?.let { try { wm.removeView(it) } catch (_: Exception) {} }; grid = null
         drawn = null
     }
 
@@ -555,14 +615,33 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         if (layer == null) layer = BoardView(this).also { wm.addView(it, params(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)) }
         if (v.state == State.ASK && drawn != State.ASK) ui.open = true          // the question opens by itself
         if (v.state != State.ASK && v.state != drawn && drawn != null) ui.open = v.state == State.OFF && (v.failed || v.busy)   // say why it went off
-        if (v.hand != null && !board) ui.open = true
-        board = v.hand != null
+        if (v.lining != null) ui.open = false
+        val card = v.hand != null && v.lining == null && (v.real == null || v.hand.promote)              // on Chess.com's board the card opens only to pick a piece
+        if (card && !board) ui.open = true
+        board = card
         drawn = v.state; ui.shown = v; layer?.marks = v.marks
         if (box == null) box = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@CoachService); setViewTreeSavedStateRegistryOwner(this@CoachService)
             setContent { Overlay(ui, acts) }
             wm.addView(this, at)
         }
+        val r = v.real?.takeIf { it.catching }?.board
+        if (r != caught) {
+            catcher?.let { try { wm.removeView(it) } catch (_: Exception) {} }; catcher = null; caught = r
+            if (r != null) catcher = view { Catcher(ui.shown.real, acts.real) }.also {
+                wm.addView(it, params(r.width().toInt(), r.height().toInt(), 0).apply { x = r.left.toInt(); y = r.top.toInt() })
+            }
+        }
+        val l = v.lining
+        if (l == null) { grid?.let { try { wm.removeView(it) } catch (_: Exception) {} }; grid = null }
+        else if (grid == null) {
+            val full = screen().width().toFloat()
+            grid = view { LineUp(l, full, acts.lined, acts.unline) }.also { wm.addView(it, params(-1, -1, 0)) }
+        }
+    }
+
+    private fun view(content: @androidx.compose.runtime.Composable () -> Unit) = ComposeView(this).apply {
+        setViewTreeLifecycleOwner(this@CoachService); setViewTreeSavedStateRegistryOwner(this@CoachService); setContent(content)
     }
 
     /** Saves a picture of the Chess.com screen and how it was read, then offers to share it. Only when you tap Send a report. */

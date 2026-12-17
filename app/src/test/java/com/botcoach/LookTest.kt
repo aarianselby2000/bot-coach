@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,18 @@ class LookTest {
         game("tap_yours", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1)), null, null, null, null, null, true)
         game("tap_bot", Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 1, null, null, 45)), null, null, null, null, null, true)
         game("tap_small", Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 0, null, null, -1, true, false)), null, null, null, null, null, true)
+        val rr = Real(RectF(0f, 420f, 824f, 1244f), false, false)
+        game("real_arrow", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1), real = rr), "f3", "g5", null, null, null, false)
+        game("real_card", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1), real = rr), "f3", "g5", null, null, null, true)
+        val catching = Real(rr.board, true, false, Vision.screen(52, true))
+        shot("real_catch") {
+            Box(Modifier.fillMaxSize().background(Tone.Back)) {
+                DemoBoard(p, 0, 8, 420f, 62 to 45)
+                Box(Modifier.offset(0.dp, 210.dp).size(412.dp)) { Catcher(catching) {} }
+                Box(Modifier.offset(8.dp, 40.dp)) { Overlay(Ui().apply { shown = Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 1, null, null, -1), real = catching) }, Acts()) }
+            }
+        }
+        shot("lineup") { Box(Modifier.fillMaxSize().background(Tone.Back)) { DemoBoard(p, 0, 8, 420f, null); LineUp(RectF(40f, 370f, 800f, 1130f), 824f, {}, {}) } }
         game("ask_hand", Shown(State.ASK, byHand = true), null, null, null, null, null, true)
         game("failed", Shown(State.OFF, "I couldn't read the pieces on this board. Tap below to try again, or send a report so it can be fixed.", failed = true), null, null, null, null, null, true)
         game("person", Shown(State.PERSON, "The screen says \"offer draw\", which only games against people have, so Bot Coach stays off. If this really is a bot, wait 20 seconds and tap Check again, or send a report so it can be fixed."), null, null, null, null, null, true)

@@ -104,9 +104,10 @@ class FlowTest {
     private fun says(u: String) { c.known[c.track!!.game()] = Eval(15, listOf(Line(30, null, listOf(u)))) }
 
     @Test(timeout = 120000) fun tappingMovesIn() {
+        c.getSharedPreferences("coach", 0).edit().putBoolean("onBoard", false).commit()
         c.text = listOf("Martin"); block(); assertEquals(State.ASK, c.state)                       // asks by itself
         yes(); assertEquals("a plain yes isn't enough, the color is needed", State.ASK, c.state)
-        c.acts.color(true); idle(); assertEquals(State.ON, c.state)
+        c.acts.color(true); settle(); assertEquals(State.ON, c.state)
         tap("e7"); assertEquals("", played()); assertTrue(c.note, "thinking" in c.note)
         says("e2e4"); tap("e7", "e5"); assertEquals("e2e4 e7e5", played())                        // Stockfish's move was played, then the reply
         tap("g1", "f3"); assertEquals("e2e4 e7e5 g1f3", played())                                 // own move
@@ -127,6 +128,28 @@ class FlowTest {
         for ((a, b) in "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6".split(' ').map { it.take(2) to it.drop(2) }) tap(a, b)
         tap("b7", "a8"); assertEquals(8, c.track!!.moves.size)
         c.acts.promote(2); idle(); assertTrue(played(), played().endsWith("b7a8n"))
+    }
+
+    /** Stockfish can't start on the PC: let that failure land before the test goes on, so it can't overwrite what comes next. */
+    private fun settle() { idle(); Thread.sleep(400); idle() }
+    private fun real(vararg q: String) { for (u in q) { c.acts.real((u[1] - '1') * 8 + (u[0] - 'a')); idle() } }
+    private fun catch() { c.acts.catch(); idle() }
+
+    /** Stockfish's arrow on Chess.com's own board, and the bot's reply tapped there. */
+    @Test(timeout = 120000) fun onChessComsBoard() {
+        val b = c.resources.displayMetrics.let { android.graphics.Rect(0, 0, it.widthPixels, it.heightPixels) }
+        block(); c.acts.color(true); settle(); assertEquals(State.ON, c.state)
+        says("e2e4"); catch(); assertEquals("not lined up yet: the grid comes first", "", played())
+        c.acts.lined(android.graphics.RectF(0f, 500f, b.width().toFloat(), 500f + b.width())); idle()
+        catch(); real("e5", "e7"); assertEquals("Stockfish's move, then the bot's in either order.", "e2e4 e7e5", played())
+        c.acts.other(); idle(); real("g1", "f3"); assertEquals("e2e4 e7e5 g1f3", played())
+        real("a1", "a5"); assertTrue(c.note, "isn't a move" in c.note); real("d7", "d7", "b8", "c6"); assertEquals("a second tap on a square drops it", "e2e4 e7e5 g1f3 b8c6", played())
+        for ((sf, bot) in listOf("f1c4" to "g8f6", "d2d3" to "f8e7")) { says(sf); catch(); real(bot.take(2), bot.drop(2)) }
+        says("c1g5"); catch(); real("h8", "e8"); assertTrue("king and rook castle: ${played()}", played().endsWith("c1g5 e8g8"))
+        c.acts.undo(); idle(); real("e8", "g8"); assertTrue("after undo it waits for the bot's move again: ${played()}", played().endsWith("c1g5 e8g8"))
+        catch(); catch(); assertEquals("a second tap on the button stops catching", 10, c.track!!.moves.size); real("g1", "h1"); assertEquals(10, c.track!!.moves.size)
+        assertNotNull(Spot.load(Spot.save(android.graphics.RectF(0f, 1f, 800f, 801f), 800, 1600), 800, 1600))
+        assertNull("sideways: line up again", Spot.load(Spot.save(android.graphics.RectF(0f, 1f, 800f, 801f), 800, 1600), 1600, 800))
     }
 
     @Test(timeout = 120000) fun blockedMidGame() {

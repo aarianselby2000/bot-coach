@@ -18,12 +18,15 @@ Needs Android 14 or newer and a 64-bit phone.
 5. With Just Stockfish's move off, the button also shows the top three moves, your accuracy and less help. In the Bot Coach app you can change the amount of help and the marker color, or turn off the bar and the marks. The small board there shows how it will look. Check for update is there too.
 
 ## When Chess.com blocks screenshots
-Chess.com blocks screenshots during games on Android to keep them fair, and as of December 2026 that includes bot games. Bot Coach does not get around the block. It asks if it's a bot, then you tap the moves in on a small board that floats over the game:
+Chess.com blocks screenshots and screen recording during games on Android to keep them fair, and as of December 2026 that includes bot games. Bot Coach does not get around the block. It asks if it's a bot, then works on Chess.com's own board:
 1. Answer Yes, I'm White or Yes, I'm Black. Do this at move one.
-2. Play Stockfish's move in Chess.com.
-3. Tap in the bot's reply: its piece, then its square. Bot Coach takes it that you played Stockfish's move. If you played something else, tap that in first.
+2. The first time, line up the board: drag and pinch the grid until its squares sit on Chess.com's, then tap Done. Full width snaps it to the screen's width. Bot Coach remembers it, so you only do this again if the layout changes (an app update, a new display size, or turning the phone sideways).
+3. Your turn: Stockfish's arrow is drawn on Chess.com's board. Play that move in Chess.com as usual; the arrow lets your taps through.
+4. Bot's turn: tap the floating button, then the two squares of the bot's move, in either order (Chess.com lights them up). To castle, tap the king and where it lands, or the king and its rook. The arrow comes back for your next move.
 
-To castle, tap the king and then the square it lands on. Undo takes back one move. Size changes the board's size. Tap the floating button to hide or show the board, and drag it to move the board. New game starts over and asks again.
+Hold the floating button for the card: I played another (tap your own move in first, then the bot's), Undo, Line up board, Small board, New game and Share. A pawn reaching the end opens the card to pick the piece. Tapping the floating button a second time stops taking taps.
+
+Small board (also a switch in the app, under When Chess.com blocks the screen): a board of Bot Coach's own that floats over the game, for tapping both sides' moves in. Undo takes back one move, Size changes its size, tapping the floating button hides or shows it, and dragging the button moves it.
 
 ## Bots only
 Chess.com allows outside help against its bots and bans it against people. Bot Coach looks for things only bot games have (the Challenge, Friendly and Assisted choices, the Hint and Undo buttons) and things only games against people have (searching for an opponent, offering a draw). With a person it stays off. A clock is ignored, because bots can have one. It can miss a game against a person, so your answer is what counts.
@@ -33,7 +36,7 @@ Tested on drawn boards (900 screens, 5 board styles), not in the real Chess.com 
 
 ## For Claude
 - `Chess.kt` rules and notation, `Vision.kt` board finding, reading and game tracking, `Shapes.kt` naming pieces by outline when joining a game before the piece style is learned, `Engine.kt` Stockfish over UCI and move grades, `Guard.kt` bot or person, `Report.kt` saving and sharing a report, `CoachService.kt` the service.
-- Look: `Theme.kt` colors, buttons and piece shapes, `Overlay.kt` floating button and card, `Board.kt` arrow, bar and marks, `TapBoard.kt` the board for tapping moves in, `Settings.kt` the app's screen. `LookTest` draws them all into `app/build/look` on the PC.
+- Look: `Theme.kt` colors, buttons and piece shapes, `Overlay.kt` floating button and card, `Board.kt` arrow, bar and marks, `TapBoard.kt` the small board for tapping moves in, `OnBoard.kt` the line-up grid, the tap catcher and the card for Chess.com's own board, `Settings.kt` the app's screen. `LookTest` draws them all into `app/build/look` on the PC.
 - Build from this folder with JDK 17: `gradle testReleaseUnitTest assembleRelease`, then copy the APK to `BotCoach.apk`.
 - Stockfish 19 (GPL v3) is `app/src/main/jniLibs/arm64-v8a/libstockfish.so`, unchanged from the official `stockfish-android-arm64-universal` file. Its license is in `assets`. The file is not in this repository (about 100 MB): take it from https://github.com/official-stockfish/Stockfish/releases/tag/sf_19, which also has its source.
 - Releases: https://github.com/aarianselby2000/bot-coach/releases, tag `b<versionCode>` with BotCoach.apk attached. Check for update reads the latest one.

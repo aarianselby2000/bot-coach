@@ -38,11 +38,13 @@ import kotlin.math.abs
 class Setup(
     val on: Boolean, val engine: String, val update: String, val checking: Boolean,
     val help: Help, val bar: Boolean, val badges: Boolean, val arrow: Int, val simple: Boolean = false, val report: Boolean = false,
+    val onBoard: Boolean = true, val lined: Boolean = false,
 )
 
 class SetupActs(
     val access: () -> Unit = {}, val info: () -> Unit = {}, val test: () -> Unit = {}, val chess: () -> Unit = {}, val update: () -> Unit = {},
     val help: (Help) -> Unit = {}, val bar: (Boolean) -> Unit = {}, val badges: (Boolean) -> Unit = {}, val arrow: (Int) -> Unit = {}, val simple: (Boolean) -> Unit = {}, val report: () -> Unit = {},
+    val onBoard: (Boolean) -> Unit = {}, val forget: () -> Unit = {},
 )
 
 @Composable
@@ -85,6 +87,13 @@ fun SettingsScreen(s: Setup, a: SetupActs) = Box(Modifier.fillMaxSize().backgrou
                 Toggle("Show who's winning", s.bar, a.bar)
                 Toggle("Mark my moves on the board", s.badges, a.badges)
             }
+        }
+
+        Panel("When Chess.com blocks the screen") {
+            Toggle("Use Chess.com's own board", s.onBoard, a.onBoard)
+            Note(if (s.onBoard) "Stockfish's move is drawn on Chess.com's board. After the bot replies, tap the floating button, then the two squares of its move. You line the board up once."
+                else "You tap the moves into a small board of Bot Coach's own.")
+            if (s.onBoard && s.lined) LipButton("Line up the board again", Modifier.fillMaxWidth(), main = false, onClick = a.forget)
         }
 
         Panel("Bots only") {
