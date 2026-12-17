@@ -97,6 +97,12 @@ class FlowTest {
         c.text = listOf("Offer Draw"); c.acts.reset(); idle(); see(p); assertEquals(State.PERSON, c.state)     // no way around the person check
     }
 
+    @Test(timeout = 120000) fun protectedScreen() {
+        see(Pos.START); yes(); see(Pos.START); assertEquals(State.ON, c.state)
+        repeat(4) { c.refused(6) }; assertEquals(State.OFF, c.state); assertTrue(c.note, "blocking screenshots" in c.note)     // no old arrow left up
+        c.acts.start(); idle(); repeat(4) { c.refused(6) }; assertEquals(State.OFF, c.state); assertTrue(c.note, "blocking screenshots" in c.note)
+    }
+
     @Test(timeout = 120000) fun neverABoard() {
         c.acts.start(); idle(); see(Pos.START, n = 8) { blank.copyInto(it) }
         assertEquals(State.OFF, c.state); assertTrue(c.note, "can't see the board" in c.note)

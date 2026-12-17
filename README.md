@@ -29,3 +29,5 @@ Tested on drawn boards (900 screens, 5 board styles), not in the real Chess.com 
 - Build from this folder with JDK 17: `gradle testReleaseUnitTest assembleRelease`, then copy the APK to `BotCoach.apk`.
 - Stockfish 19 (GPL v3) is `app/src/main/jniLibs/arm64-v8a/libstockfish.so`, unchanged from the official `stockfish-android-arm64-universal` file. Its license is in `assets`. The file is not in this repository (about 100 MB): take it from https://github.com/official-stockfish/Stockfish/releases/tag/sf_19, which also has its source.
 - Releases: https://github.com/aarianselby2000/bot-coach/releases, tag `b<versionCode>` with BotCoach.apk attached. Check for update reads the latest one.
+
+Chess.com blocks screenshots during some games on Android to keep them fair. Bot Coach can't see those games and stays off. It does not try to get around the block.

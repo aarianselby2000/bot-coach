@@ -148,7 +148,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 }
                 override fun onFailure(code: Int) { 
                     Log.w(TAG, "screenshot failed $code")
-                    if (++blind >= 4 && (wantBegin || wantAsk)) { cant("Android isn't letting me see the screen (error $code)."); show(false) }
+                    refused(code)
                     again(if (blind < 4) 400 else 1000)
                 }
             })
@@ -156,6 +156,18 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     }
 
     private fun again(ms: Long) { h.removeCallbacks(tick); h.postDelayed(tick, ms) }
+
+    /**
+     * Android wouldn't give a picture. If that's because Chess.com protects this screen, which it does to keep games fair,
+     * Bot Coach stays off: there's no way around it here, on purpose.
+     */
+    internal fun refused(code: Int) {
+        if (++blind < 4 || !(wantBegin || wantAsk || state == State.ASK || state == State.ON)) return
+        cant("Android isn't letting me see the screen (error $code).")
+        if (code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) note = "Chess.com is blocking screenshots on this screen, which it does in some games to keep them fair. " +
+            "Bot Coach can't see this game, so it stays off."
+        show(false)
+    }
 
     internal fun look(b: Bitmap, area: Rect, win: AccessibilityWindowInfo?) {
         if (buf.size != b.width * b.height) buf = IntArray(b.width * b.height)
