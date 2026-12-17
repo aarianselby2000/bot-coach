@@ -21,7 +21,8 @@ object Shapes {
     fun outline(g: Img, b: Board, i: Int): Outline? {
         val x = b.x + (i and 7) * b.s; val y = b.y + (i shr 3) * b.s
         val bg = Vision.ground(g, x, y, b.s)
-        return outline(BooleanArray(N * N) { k -> Vision.dist(g.soft((x + b.s * ((k % N) + 0.5f) / N).toInt(), (y + b.s * ((k / N) + 0.5f) / N).toInt()), bg) > 40 })
+        // Not the outer rim: if the board's edge is a pixel or two off, a line of the next square there would close around the piece.
+        return outline(BooleanArray(N * N) { k -> k % N in 2 until N - 2 && k / N in 2 until N - 2 && Vision.dist(g.soft((x + b.s * ((k % N) + 0.5f) / N).toInt(), (y + b.s * ((k / N) + 0.5f) / N).toInt()), bg) > 40 })
     }
 
     private fun outline(m: BooleanArray): Outline? {

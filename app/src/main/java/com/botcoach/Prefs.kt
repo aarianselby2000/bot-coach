@@ -17,6 +17,8 @@ class Prefs(c: Context) {
     var bar: Boolean get() = p.getBoolean("bar", true); set(v) = p.edit().putBoolean("bar", v).apply()
     var badges: Boolean get() = p.getBoolean("badges", true); set(v) = p.edit().putBoolean("badges", v).apply()
     /** Only Stockfish's move: no grades, bar or help levels. */
+    /** Where the last report is saved: its files, or empty. */
+    var report: String get() = p.getString("report", "") ?: ""; set(v) = p.edit().putString("report", v).apply()
     var simple: Boolean get() = p.getBoolean("simple", true); set(v) = p.edit().putBoolean("simple", v).apply()
     var arrow: Int get() = p.getInt("arrow", 0).coerceIn(0, ARROWS.size - 1); set(v) = p.edit().putInt("arrow", v).apply()
 

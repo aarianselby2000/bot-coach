@@ -72,7 +72,7 @@ class LookTest {
         for (d in intArrayOf(R.drawable.ic_launcher_bg, R.drawable.ic_launcher_fg)) c.getDrawable(d)!!.apply { setBounds(0, 0, 324, 324); draw(Canvas(b)) }
         File("build/look").mkdirs(); FileOutputStream("build/look/icon.png").use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val s = Setup(true, "Stockfish 19 runs on the phone, so it works without internet.", "Version 1.1 (build 2)", false, Help.ARROW, true, true, 0)
-        shot("settings_simple", 3100) { SettingsScreen(Setup(true, s.engine, s.update, false, Help.ARROW, true, true, 0, true), SetupActs()) }
+        shot("settings_simple", 3100) { SettingsScreen(Setup(true, s.engine, s.update, false, Help.ARROW, true, true, 0, true, true), SetupActs()) }
         shot("settings", 3100) { SettingsScreen(s, SetupActs()) }
         shot("settings_off", 3500) { SettingsScreen(Setup(false, s.engine, s.update, false, Help.PIECE, true, true, 1), SetupActs()) }
     }

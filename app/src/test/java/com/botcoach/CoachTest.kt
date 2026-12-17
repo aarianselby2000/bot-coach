@@ -75,6 +75,43 @@ class CoachTest {
         assertNull(Vision.find(Img(1080, 2316, IntArray(1080 * 2316) { r.nextInt(0x1000000) })))
     }
 
+    /** The same screen with the board smaller and moved, e.g. next to an evaluation bar. */
+    private fun shrink(g: Img, top: Int, part: Float, x0: Int, y0: Int): Img {
+        val n = (1080 * part).toInt(); val px = IntArray(g.w * g.h) { 0x302E2B }
+        for (y in 0 until n) for (x in 0 until n) px[(y0 + y) * g.w + x0 + x] = g.px[(top + (y / part).toInt()) * g.w + (x / part).toInt()]
+        return Img(g.w, g.h, px)
+    }
+
+    /** Wood or marble: the colour of a square drifts across the board. */
+    private fun grain(g: Img, by: Int) = Img(g.w, g.h, IntArray(g.px.size) { i ->
+        val n = (by * (kotlin.math.sin(i % g.w / 37.0 + i / g.w / 190.0) + kotlin.math.sin(i / g.w / 23.0)) / 2).toInt(); val c = g.px[i]
+        fun k(s: Int): Int = ((c shr s and 255) + n).coerceIn(0, 255) shl s
+        (k(16) or k(8)) or k(0)
+    })
+
+    @Test fun findsOddBoards() {
+        val rnd = Random(9); val bad = mutableListOf<String>(); var named = 0; val unnamed = mutableListOf<String>()
+        fun test(what: String, p: Pos, g: Img, x: Float, y: Float, size: Float, reads: Boolean = true) {
+            val t0 = System.nanoTime(); val b = Vision.find(g); val ms = (System.nanoTime() - t0) / 1000000
+            if (b == null || kotlin.math.abs(b.x - x) > 7 || kotlin.math.abs(b.y - y) > 7 || kotlin.math.abs(b.size - size) > 12) { bad += "$what: $b, wanted $x $y $size"; return }
+            val s = Vision.read(g, b); val o = Vision.split(s)?.let { Vision.occ(s, it, true) }
+            if (reads && !p.over && p.white) {
+                val m = Start.midGame(s, Looks(), true, g, b)
+                named++; if (m == null || !m.b.contentEquals(p.b)) unnamed += what
+            }
+            if (reads && (o == null || !o.contentEquals(p.occ))) bad += "$what: found ($ms ms) but misread"
+        }
+        for (k in 0 until 10) {
+            var p = Pos.START; for (n in 0 until k * 5) if (!p.over) p = p.play(p.legal.random(rnd))
+            val t = themes[k % 5]; val g = draw(p, true, t)
+            for ((part, x0) in listOf(0.95f to 54, 0.9f to 100, 0.88f to 64, 0.8f to 108, 0.72f to 10)) test("theme ${k % 5} size $part at $x0", p, shrink(g, 620, part, x0, 533), x0.toFloat(), 533f, 1080 * part)
+            if (k % 5 != 3) for (n in listOf(8, 14)) test("theme ${k % 5} grain $n", p, grain(g, n), 0f, 620f, 1080f, reads = n == 8 && k % 5 != 4)          // theme 4 is textured already: found, but not always read
+        }
+        println("OUTLINE odd boards: pieces wrong on ${unnamed.size} of $named: $unnamed")
+        assertTrue("$unnamed", unnamed.size * 9 <= named)
+        println("MISS " + bad.size + " " + bad.joinToString(" / ")); assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
     @Test fun joinsWithoutLearning() {
         val a = outlines(1, ""); val b = outlines(2, "")
         assertTrue("$a $b", a > 0.9f && b > 0.9f)

@@ -48,10 +48,16 @@ object Vision {
     fun dist(a: Int, b: Int) = apart(a, b)
     fun ground(g: Img, x: Float, y: Float, s: Float) = ground(corners(g, x, y, s))
 
-    /** Finds the chessboard: 8 x 8 squares in two colours, across (nearly) the whole width. Null if there isn't one. */
-    fun find(g: Img, last: Board? = null): Board? {
+    /**
+     * Finds the chessboard: 8 x 8 squares in two colours. Null if there isn't one. First across (nearly) the whole width;
+     * with [hard] also smaller and anywhere on the screen, which takes longer.
+     */
+    fun find(g: Img, last: Board? = null, hard: Boolean = true): Board? {
         if (last != null && last.x + last.size <= g.w + 1 && last.y + last.size <= g.h + 1 && score(g, last.x, last.y, last.size) > 0) return last
-        if (g.h < g.w) return null
+        return (if (g.h < g.w) null else wide(g)) ?: if (hard) anywhere(g) else null
+    }
+
+    private fun wide(g: Img): Board? {
         var best: Board? = null; var top = 0
         var m = 0f
         while (m <= g.w * 0.06f) {
@@ -64,7 +70,69 @@ object Vision {
             }
             m += g.w * 0.0025f
         }
-        return best?.let { refine(g, it) }
+        return best?.let { settle(g, it) }
+    }
+
+    /** Where four squares meet, opposite ones match and neighbours don't. Four raw pixels, so it's quick enough to try everywhere. */
+    private fun cross(g: Img, x: Float, y: Float, d: Float): Boolean {
+        val a = g.at((x - d).toInt(), (y - d).toInt()); val b = g.at((x + d).toInt(), (y - d).toInt())
+        val c = g.at((x - d).toInt(), (y + d).toInt()); val e = g.at((x + d).toInt(), (y + d).toInt())
+        val far = minOf(dist(a, b), dist(a, c))
+        return far > 30 && dist(a, e) * 2 < far && dist(b, c) * 2 < far
+    }
+
+    private fun anywhere(g: Img): Board? {
+        var best: Board? = null; var top = 0
+        val most = min(g.w, g.h).toFloat(); var size = most
+        while (size >= most * 0.5f) {
+            val s = size / 8; val step = s / 14; val d = s * 0.1f
+            var y = 0f
+            while (y + size <= g.h + 0.5f) {
+                var x = 0f
+                while (x + size <= g.w + 0.5f) {
+                    var n = 0
+                    if (cross(g, x + 4 * s, y + 4 * s, d)) n++
+                    if (cross(g, x + 2 * s, y + 4 * s, d)) n++
+                    if (n > 0 && cross(g, x + 6 * s, y + 4 * s, d)) n++
+                    if (n == 1 && cross(g, x + 4 * s, y + 2 * s, d)) n++
+                    if (n >= 2) { val v = score(g, x, y, size); if (v > top) { top = v; best = Board(x, y, size) } }
+                    x += step
+                }
+                y += step
+            }
+            size *= 0.988f
+        }
+        return best?.let { settle(g, it) }
+    }
+
+    /** Moves the edges to the pixel: the lines between squares should be exactly where the colour changes. Left edge and size together, then the top. */
+    private fun settle(g: Img, b: Board): Board {
+        fun sharp(x: Float, y: Float, s: Float, across: Boolean): Int {
+            var v = 0
+            for (k in 1..7) for (j in 0..7) for (o in floatArrayOf(INSET, 1 - INSET)) {
+                val p = (j + o) * s; val l = k * s
+                v += if (across) dist(g.at((x + l - 2).toInt(), (y + p).toInt()), g.at((x + l + 2).toInt(), (y + p).toInt()))
+                    else dist(g.at((x + p).toInt(), (y + l - 2).toInt()), g.at((x + p).toInt(), (y + l + 2).toInt()))
+            }
+            return v
+        }
+        val r = (b.s / 8).toInt()
+        val xs = (-r..r).flatMap { dx -> (-12..12).map { ds -> Triple(dx, ds, sharp(b.x + dx, b.y, b.s + ds * b.size * 0.00125f / 8, true)) } }
+        val hi = xs.maxOf { it.third }; val near = xs.filter { it.third >= hi * 0.98 }
+        val x = b.x + near.map { it.first }.average().toFloat(); val size = b.size * (1 + near.map { it.second }.average().toFloat() * 0.00125f)
+        val ys = (-r..r).map { it to sharp(x, b.y + it, size / 8, false) }; val hy = ys.maxOf { it.second }
+        return Board(x, b.y + ys.filter { it.second >= hy * 0.98 }.map { it.first }.average().toFloat(), size)
+    }
+
+    /** For a report: the place that looked most like a board, and how far off it was. */
+    fun nearest(g: Img): String {
+        var best = "nothing like a board"; var top = 0; val size = g.w.toFloat(); var y = 0f
+        while (y + size <= g.h) {
+            val f = fit(g, 0f, y, size)
+            if (f.ok > top) { top = f.ok; best = "closest at y ${y.toInt()}: ${f.ok} of 64 squares, light %06x, dark %06x".format(f.light, f.dark) }
+            y += size / 96
+        }
+        return best
     }
 
     private fun corners(g: Img, x: Float, y: Float, s: Float): IntArray {
@@ -86,37 +154,28 @@ object Vision {
         // A quick look at the top-left 2 x 2 rules most places out.
         if (dist(median(corners(g, x + 3 * s, y + 3 * s, s)), median(corners(g, x + 4 * s, y + 3 * s, s))) < 12 &&
             dist(median(corners(g, x + 5 * s, y + 4 * s, s)), median(corners(g, x + 6 * s, y + 4 * s, s))) < 12) return 0
+        val f = fit(g, x, y, size)
+        return if (f.ok >= 52) f.fit * 10 + f.ok else 0
+    }
+
+    private class Fit(val ok: Int, val fit: Int, val light: Int, val dark: Int)
+
+    private fun fit(g: Img, x: Float, y: Float, size: Float): Fit {
+        val s = size / 8
         val c = Array(64) { corners(g, x + (it and 7) * s, y + (it shr 3) * s, s) }
         val med = IntArray(64) { ground(c[it]) }
         val light = median(IntArray(32) { med[it * 2 + ((it * 2 shr 3) and 1)] })
         val dark = median(IntArray(32) { med[it * 2 + 1 - ((it * 2 shr 3) and 1)] })
-        if (lum(light) <= lum(dark) || dist(light, dark) < 45) return 0
+        if (lum(light) <= lum(dark) || dist(light, dark) < 45) return Fit(0, 0, light, dark)
+        val close = max(36, dist(light, dark) * 3 / 10)                  // wood and marble vary, but never as much as the two colours differ
         var ok = 0; var fit = 0
         for (i in 0..63) {
             val want = if (((i and 7) + (i shr 3)) % 2 == 0) light else dark
-            val near = c[i].count { dist(it, want) < 36 }
+            val near = c[i].count { dist(it, want) < close }
             fit += near
             if (near >= 3) ok++
         }
-        return if (ok >= 52) fit * 10 + ok else 0
-    }
-
-    /** Moves the edges to the pixel: the lines between squares should be exactly where the colour changes. */
-    private fun refine(g: Img, b: Board): Board {
-        val r = (b.s / 8).toInt()
-        fun sharp(x: Float, y: Float): Int {
-            var v = 0
-            for (k in 1..7) for (j in 0..7) for (o in floatArrayOf(INSET, 1 - INSET)) {
-                val p = (j + o) * b.s; val l = k * b.s
-                v += dist(g.at((x + p).toInt(), (y + l - 2).toInt()), g.at((x + p).toInt(), (y + l + 2).toInt()))
-                v += dist(g.at((x + l - 2).toInt(), (y + p).toInt()), g.at((x + l + 2).toInt(), (y + p).toInt()))
-            }
-            return v
-        }
-        val ys = (-r..r).map { it to sharp(b.x, b.y + it) }
-        val hi = ys.maxOf { it.second }
-        val flat = ys.filter { it.second >= hi * 0.98 }.map { it.first }
-        return Board(b.x, b.y + flat.sorted()[flat.size / 2], b.size)
+        return Fit(ok, fit, light, dark)
     }
 
     /** Looks at all 64 squares, in screen order (top-left first). */

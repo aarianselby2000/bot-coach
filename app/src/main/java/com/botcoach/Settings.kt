@@ -37,12 +37,12 @@ import kotlin.math.abs
 
 class Setup(
     val on: Boolean, val engine: String, val update: String, val checking: Boolean,
-    val help: Help, val bar: Boolean, val badges: Boolean, val arrow: Int, val simple: Boolean = false,
+    val help: Help, val bar: Boolean, val badges: Boolean, val arrow: Int, val simple: Boolean = false, val report: Boolean = false,
 )
 
 class SetupActs(
     val access: () -> Unit = {}, val info: () -> Unit = {}, val test: () -> Unit = {}, val chess: () -> Unit = {}, val update: () -> Unit = {},
-    val help: (Help) -> Unit = {}, val bar: (Boolean) -> Unit = {}, val badges: (Boolean) -> Unit = {}, val arrow: (Int) -> Unit = {}, val simple: (Boolean) -> Unit = {},
+    val help: (Help) -> Unit = {}, val bar: (Boolean) -> Unit = {}, val badges: (Boolean) -> Unit = {}, val arrow: (Int) -> Unit = {}, val simple: (Boolean) -> Unit = {}, val report: () -> Unit = {},
 )
 
 @Composable
@@ -94,6 +94,11 @@ fun SettingsScreen(s: Setup, a: SetupActs) = Box(Modifier.fillMaxSize().backgrou
         Panel("Engine") {
             Note(s.engine)
             LipButton("Test the engine", Modifier.fillMaxWidth(), main = false, onClick = a.test)
+        }
+
+        if (s.report) Panel("Last report") {
+            Note("Saved in Downloads, in the ${Report.FOLDER} folder: a picture of the Chess.com screen and how it was read.")
+            LipButton("Share it", Modifier.fillMaxWidth(), main = false, onClick = a.report)
         }
 
         Panel("Updates") {

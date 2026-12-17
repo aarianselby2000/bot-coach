@@ -87,4 +87,43 @@ class FlowTest {
         c.text = listOf("Martin"); c.acts.start(); idle(); see(Pos.START); assertEquals(State.ASK, c.state)
         yes(); see(Pos.START); assertEquals(c.note, State.ON, c.state)
     }
+
+    @Test(timeout = 120000) fun reset() {
+        val p = after(24, 5, true)
+        see(Pos.START); yes(); see(Pos.START); assertEquals(State.ON, c.state)
+        see(p, n = 2); c.acts.reset(); idle(); assertEquals(State.OFF, c.state); assertNull(c.track)      // it was following something else entirely
+        see(p); assertEquals(c.note, State.ASK, c.state); yes(); see(p)
+        assertEquals(c.note, State.ON, c.state); assertArrayEquals(p.b, c.track!!.now.b)
+        c.text = listOf("Offer Draw"); c.acts.reset(); idle(); see(p); assertEquals(State.PERSON, c.state)     // no way around the person check
+    }
+
+    @Test(timeout = 120000) fun neverABoard() {
+        c.acts.start(); idle(); see(Pos.START, n = 8) { blank.copyInto(it) }
+        assertEquals(State.OFF, c.state); assertTrue(c.note, "can't see the board" in c.note)
+    }
+
+    private val blank = IntArray(1080 * 2316) { 0x302E2B }
+
+    /** The board isn't on screen yet right after the tap (a menu closing, a screen sliding in). */
+    @Test(timeout = 120000) fun boardComesLate() {
+        val p = after(24, 5, true)
+        c.acts.start(); idle(); see(p, n = 3) { blank.copyInto(it) }
+        see(p, n = 3); assertEquals(c.note, State.ASK, c.state)
+        yes(); see(p, n = 2); assertEquals(c.note, State.ON, c.state); assertArrayEquals(p.b, c.track!!.now.b)
+    }
+
+    private fun sent(): android.content.Intent? = shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).nextStartedActivity
+    private fun check(what: String) {
+        val i = sent(); assertNotNull("$what: nothing opened, note: ${c.note}", i)
+        val inner = i!!.getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        assertEquals(what, 2, inner.getParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)!!.size)
+        assertTrue(c.note, "Report saved" in c.note)
+    }
+
+    @Test(timeout = 120000) fun reports() {
+        val p = after(24, 5, true)
+        see(p, n = 5) { blank.copyInto(it) }; c.acts.report(); idle(); see(p, n = 1) { blank.copyInto(it) }; check("no board")
+        see(p); c.acts.report(); idle(); see(p, n = 1); check("board")
+        c.text = listOf("Offer Draw"); c.acts.start(); idle(); see(p); assertEquals(State.PERSON, c.state); c.acts.report(); idle(); see(p, n = 1); check("person")
+    }
 }

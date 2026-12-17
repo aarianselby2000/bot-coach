@@ -56,7 +56,7 @@ class Ui { var shown by mutableStateOf(Shown(State.OFF)); var open by mutableSta
 
 class Acts(
     val tap: () -> Unit = {}, val drag: (Float, Float) -> Unit = { _, _ -> }, val yes: () -> Unit = {}, val no: () -> Unit = {},
-    val start: () -> Unit = {}, val stop: () -> Unit = {}, val share: () -> Unit = {}, val help: (Help) -> Unit = {}, val report: () -> Unit = {},
+    val start: () -> Unit = {}, val stop: () -> Unit = {}, val reset: () -> Unit = {}, val share: () -> Unit = {}, val help: (Help) -> Unit = {}, val report: () -> Unit = {},
 )
 
 @Composable
@@ -134,10 +134,19 @@ private fun Ask(s: Shown, a: Acts) {
 @Composable
 private fun Off(s: Shown, a: Acts) {
     Head(if (s.state == State.PERSON) "This looks like a person" else "Bot Coach is off")
-    Note(s.note.ifEmpty { "Start a bot game and I'll ask. Already in one? Tap below." })
-    LipButton(if (s.state == State.PERSON) "Check again" else "I'm playing a bot", Modifier.fillMaxWidth(), main = s.state == State.OFF, onClick = a.start)
-    LipButton("Send a report", Modifier.fillMaxWidth(), main = false, onClick = a.report)
-    Text("Shares a picture of this Chess.com screen and how Bot Coach read it.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 16.sp)
+    Note(s.note.ifEmpty { "Start a bot game and I'll ask. Already in one? Tap the green button." })
+    LipButton(
+        if (s.busy) "Looking for the board\u2026" else if (s.state == State.PERSON) "Check again" else if (s.failed) "Try again" else "I'm playing a bot",
+        Modifier.fillMaxWidth(), main = s.state == State.OFF, enabled = !s.busy, onClick = a.start,
+    )
+    ResetRow(a)
+    Text("Reset forgets this game and starts over. A report saves a picture of this Chess.com screen and how Bot Coach read it.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 16.sp)
+}
+
+@Composable
+private fun ResetRow(a: Acts) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LipButton("Reset", Modifier.weight(1f), main = false, onClick = a.reset)
+    LipButton("Send a report", Modifier.weight(1f), main = false, onClick = a.report)
 }
 
 @Composable
@@ -186,4 +195,5 @@ private fun Coaching(s: Shown, a: Acts) {
         LipButton("Share game", Modifier.weight(1f), main = false, onClick = a.share)
         LipButton("Stop", Modifier.weight(1f), main = false, onClick = a.stop)
     }
+    ResetRow(a)
 }
