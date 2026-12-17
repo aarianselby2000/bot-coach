@@ -116,9 +116,11 @@ class CoachTest {
 }
 
 class GuardTest {
-    @Test fun clocks() {
-        for (t in listOf("Alex (1200) 5:00", "0:41.2", "10 : 00", "1d 4h", "2 days", "Magnus 12:09")) assertNotNull(t, Guard.clock(t))
-        for (t in listOf("Martin (250)", "Nelson 1300", "Hi, I'm Emir!", "+3", "1. e4 e5 2. Nf3")) assertNull(t, Guard.clock(t))
+    @Test fun signs() {
+        for (t in listOf("Martin\n5:00\nOptions\nHint\nUndo", "Challenge\nFriendly\nAssisted\nPlay", "Hints 2")) assertEquals(t, Sign.BOT, Guard.sign(t))
+        for (t in listOf("Searching for opponent", "Waiting for opponent...", "Offer Draw\nResign")) assertEquals(t, Sign.PERSON, Guard.sign(t))
+        for (t in listOf("Martin (250) 5:00", "Play Bots\nPlay Online\nPuzzles", "Challenge a friend", "")) assertEquals(t, Sign.NONE, Guard.sign(t))
+        assertEquals("Martin (250)", Guard.name(listOf("10:00", "+3", "Martin (250) 9:58")))
     }
 
     @Test fun engineText() {

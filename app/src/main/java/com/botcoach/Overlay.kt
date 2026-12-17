@@ -1,0 +1,187 @@
+package com.botcoach
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+enum class State { OFF, ASK, ON, PERSON }
+
+/** One good move: its score, the move, and how play could go on. */
+class Option(val score: String, val whiteAhead: Boolean, val san: String, val rest: String)
+
+/** What the floating button and its card show. Made on the worker, shown on the main thread. */
+class Shown(
+    val state: State, val note: String = "", val foe: String? = null, val sign: Sign = Sign.NONE,
+    val score: String = "", val whiteAhead: Boolean = true, val yours: Boolean = false, val move: String? = null, val piece: Int = 0, val result: String? = null,
+    val options: List<Option> = emptyList(), val last: String? = null, val grade: Grade? = null, val better: String? = null,
+    val accuracy: Int? = null, val counts: Map<Grade, Int> = emptyMap(), val help: Help = Help.ARROW, val marks: Marks? = null,
+)
+
+class Ui { var shown by mutableStateOf(Shown(State.OFF)); var open by mutableStateOf(false) }
+
+class Acts(
+    val tap: () -> Unit = {}, val drag: (Float, Float) -> Unit = { _, _ -> }, val yes: () -> Unit = {}, val no: () -> Unit = {},
+    val start: () -> Unit = {}, val stop: () -> Unit = {}, val share: () -> Unit = {}, val help: (Help) -> Unit = {},
+)
+
+@Composable
+fun Overlay(ui: Ui, a: Acts) = Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Pill(ui.shown, a)
+    if (ui.open) Column(
+        Modifier.width(304.dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when (ui.shown.state) { State.ASK -> Ask(ui.shown, a); State.ON -> Coaching(ui.shown, a); else -> Off(ui.shown, a) }
+    }
+}
+
+@Composable
+private fun Pill(s: Shown, a: Acts) {
+    val shape = RoundedCornerShape(11.dp)
+    val color = when (s.state) { State.ASK -> Color(0xFFB9791A); State.PERSON -> Color(0xFF9C3A31); else -> Tone.Panel }
+    Box(
+        Modifier.background(Color(0xFF151412), shape).padding(bottom = 3.dp).background(color, shape).border(1.dp, Color(0x40FFFFFF), shape)
+            .pointerInput(a) { detectTapGestures { a.tap() } }
+            .pointerInput(a) { detectDragGestures { c, d -> c.consume(); a.drag(d.x, d.y) } }
+            .padding(horizontal = 10.dp),
+    ) {
+        Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (s.state) {
+                State.OFF -> { PieceIcon(1, 20.dp, Tone.Faint); Say("Off") }
+                State.PERSON -> { PieceIcon(1, 20.dp); Say("Off") }
+                State.ASK -> { PieceIcon(1, 20.dp); Say("Is this a bot?") }
+                State.ON -> when {
+                    s.result != null -> { PieceIcon(6, 20.dp, if (s.result == "You won!") Tone.Green else Tone.Soft); Say(s.result) }
+                    s.score.isEmpty() -> { Spinner(16.dp); Say("Thinking") }
+                    else -> {
+                        ScoreTag(s.score, s.whiteAhead, 13.sp)
+                        if (!s.yours) Say("Bot's turn", Tone.Soft)
+                        else if (s.move != null && s.help == Help.ARROW) Move(s.move, 16.sp)
+                        else if (s.piece > 0 && s.help == Help.PIECE) { PieceIcon(s.piece, 20.dp); Say("Move this") }
+                        else Say("Your turn")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun Say(t: String, c: Color = Color.White) = Text(t, color = c, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+
+@Composable
+private fun Spinner(side: Dp) {
+    val turn by rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
+    Canvas(Modifier.size(side)) {
+        val w = 2.5.dp.toPx(); val box = Size(size.width - w, size.height - w)
+        drawArc(Tone.Line, 0f, 360f, false, Offset(w / 2, w / 2), box, style = Stroke(w))
+        drawArc(Tone.Green, turn, 100f, false, Offset(w / 2, w / 2), box, style = Stroke(w, cap = StrokeCap.Round))
+    }
+}
+
+@Composable private fun Head(t: String) = Text(t, color = Tone.Text, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+
+@Composable
+private fun Ask(s: Shown, a: Acts) {
+    val bot = s.sign == Sign.BOT
+    Head(if (s.foe != null) "Is ${s.foe} a bot?" else "Is this game against a bot?")
+    Row(
+        Modifier.fillMaxWidth().background(Tone.Panel, RoundedCornerShape(10.dp)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GradeBadge(if (bot) Grade.GOOD else Grade.INACCURACY, 24.dp)
+        Note(if (bot) "This looks like a bot game." else "I can't tell from the screen, so check before you answer.")
+    }
+    LipButton(if (bot) "Yes, it's a bot" else "Hold: yes, it's a bot", Modifier.fillMaxWidth(), big = true, hold = !bot, onClick = a.yes)
+    LipButton("No, it's a person", Modifier.fillMaxWidth(), main = false, onClick = a.no)
+    Text("Help against a person is cheating and can get your account closed.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 16.sp)
+}
+
+@Composable
+private fun Off(s: Shown, a: Acts) {
+    Head(if (s.state == State.PERSON) "This looks like a person" else "Bot Coach is off")
+    Note(s.note.ifEmpty { "Start a bot game and I'll ask. Already in one? Tap below." })
+    LipButton(if (s.state == State.PERSON) "Check again" else "I'm playing a bot", Modifier.fillMaxWidth(), main = s.state == State.OFF, onClick = a.start)
+}
+
+@Composable
+private fun Coaching(s: Shown, a: Acts) {
+    if (s.last != null && s.grade != null) Row(
+        Modifier.fillMaxWidth().background(Tone.Panel, RoundedCornerShape(10.dp)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GradeBadge(s.grade, 30.dp)
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Move(s.last, 16.sp)
+                Text(s.grade.label, color = Color(s.grade.color), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            if (s.better != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Better was", color = Tone.Soft, fontSize = 13.sp); Move(s.better, 13.sp, Tone.Soft)
+            }
+        }
+    }
+    if (s.options.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        s.options.forEach { o ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.width(48.dp)) { ScoreTag(o.score, o.whiteAhead) }
+                Move(o.san, 15.sp)
+                Text(o.rest, color = Tone.Faint, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    if (s.note.isNotEmpty()) Note(s.note)
+    Choice(Help.entries.map { it.label }, s.help.ordinal) { a.help(Help.entries[it]) }
+    if (s.accuracy != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column {
+            Text("${s.accuracy}%", color = Tone.Text, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+            Text("accuracy", color = Tone.Faint, fontSize = 12.sp)
+        }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+            Grade.entries.forEach { g ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    GradeBadge(g, 20.dp)
+                    Text("${s.counts[g] ?: 0}", color = Tone.Soft, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LipButton("Share game", Modifier.weight(1f), main = false, onClick = a.share)
+        LipButton("Stop", Modifier.weight(1f), main = false, onClick = a.stop)
+    }
+}

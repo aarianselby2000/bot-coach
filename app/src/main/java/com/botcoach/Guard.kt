@@ -1,15 +1,29 @@
 package com.botcoach
 
+/** What the Chess.com app's own words say about who you're playing. */
+enum class Sign { BOT, PERSON, NONE }
+
 /**
- * Tells a live game from a bot game by what's written beside the board: games against people have a clock
- * (5:00, 0:41.2) or days left to move (2 days, 1d 4h). If there is one, Bot Coach stays off.
+ * Bot games and games against people use different screens. A clock says nothing: bots can have one too.
+ * This only helps with the question. You always answer it yourself, unless the screen says it's a person.
  */
 object Guard {
-    private val CLOCK = Regex("""(?<![\d:.])\d{1,2}\s?:\s?[0-5]\d(\.\d)?(?![\d:])""")
-    private val DAYS = Regex("""\b\d{1,2}\s?(d|day|days|h|hr|hrs|hours?)\b""", RegexOption.IGNORE_CASE)
+    private val MODES = listOf("challenge", "friendly", "assisted", "custom")      // how you set up a bot game
+    private val HELP = Regex("""\b(hint|hints|undo)\b""")                           // buttons only bot games have
+    private val PEOPLE = Regex("""searching for|finding (an )?opponent|waiting for (an )?opponent|challenge sent|offer(ed)? (a )?draw|draw offer""")
 
-    fun clock(text: String): String? = (CLOCK.find(text) ?: DAYS.find(text))?.value?.trim()
+    fun sign(text: String): Sign {
+        val t = text.lowercase()
+        return when {
+            HELP.containsMatchIn(t) || MODES.count { Regex("\\b$it\\b").containsMatchIn(t) } >= 2 -> Sign.BOT
+            PEOPLE.containsMatchIn(t) -> Sign.PERSON
+            else -> Sign.NONE
+        }
+    }
+
+    private val CLOCK = Regex("""\d{1,2}\s?:\s?\d\d(\.\d)?""")
 
     /** The opponent's name from the text above the board, for the question "Is ... a bot?". */
-    fun name(lines: List<String>): String? = lines.map { it.trim() }.firstOrNull { l -> l.count { it.isLetter() } >= 3 }?.take(28)
+    fun name(lines: List<String>): String? =
+        lines.map { it.replace(CLOCK, "").trim() }.firstOrNull { l -> l.count { it.isLetter() } >= 3 }?.take(24)?.trim()
 }
