@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.botcoach'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.botcoach'
+        minSdk 34                         // reads one app's window, so its own arrows are never in the picture
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.debug }
+    }
+    // Stockfish is a program, not a library: it has to be unpacked at install so it can be run.
+    packaging { jniLibs { useLegacyPackaging true; keepDebugSymbols += ['**/libstockfish.so'] } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'   // spots clocks
+    testImplementation 'junit:junit:4.13.2'
+}

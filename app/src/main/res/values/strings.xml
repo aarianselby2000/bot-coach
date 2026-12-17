@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bot Coach</string>
+    <string name="coach_description">Looks at the board in the Chess.com app and suggests moves in games you confirm are against a bot. It only looks and draws. It never taps or moves a piece, and it turns itself off when the game has a clock.</string>
+</resources>
