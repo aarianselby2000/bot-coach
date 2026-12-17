@@ -32,12 +32,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         update = Updater.installed(this).let { (n, c) -> "Version $n (build $c)" }
         setContent {
-            val s = saved.let { Setup(on, engine, update, checking, prefs.help, prefs.bar, prefs.badges, prefs.arrow) }
+            val s = saved.let { Setup(on, engine, update, checking, prefs.help, prefs.bar, prefs.badges, prefs.arrow, prefs.simple) }
             SettingsScreen(s, SetupActs(
                 access = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                 info = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) },
                 test = ::test, chess = ::chess, update = ::update,
                 help = { prefs.help = it; saved++ }, bar = { prefs.bar = it; saved++ }, badges = { prefs.badges = it; saved++ }, arrow = { prefs.arrow = it; saved++ },
+                simple = { prefs.simple = it; saved++ },
             ))
         }
     }
@@ -60,7 +61,7 @@ class MainActivity : ComponentActivity() {
             engine = withContext(Dispatchers.IO) {
                 val e = Engine(applicationInfo.nativeLibraryDir + "/libstockfish.so")
                 try {
-                    val v = e.search(Pos.START, 1000)
+                    val v = e.search("position startpos", Pos.START, 1000)
                     val m = v.best?.pv?.firstOrNull()?.let { Pos.START.find(it) }?.let { Pos.START.san(it) }
                     "It works. Best first move: $m, looking ${v.depth} moves ahead."
                 } catch (x: Exception) { "The engine didn't start: ${x.message}" } finally { e.close() }

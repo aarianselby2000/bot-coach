@@ -180,8 +180,11 @@ class Looks(val of: MutableMap<Int, MutableList<IntArray>> = mutableMapOf()) {
 
 enum class Change { SAME, MOVED, TAKEBACK, NEW_GAME, LOST }
 
+/** What makes two positions the same for the repetition rule. */
+fun key(p: Pos) = p.fen().split(' ').take(3).joinToString(" ")
+
 /** Follows one game from what the squares show, using the rules: only legal moves can explain a change. */
-class Tracker(val whiteBottom: Boolean, val split: Float, first: Pos, plies: List<Int>, private val looks: Looks) {
+class Tracker(val whiteBottom: Boolean, val split: Float, first: Pos, plies: List<Int>, private val looks: Looks, val before: List<String> = emptyList()) {
     val pos = mutableListOf(first)
     val moves = mutableListOf<Int>()
     val now get() = pos.last()
@@ -190,6 +193,29 @@ class Tracker(val whiteBottom: Boolean, val split: Float, first: Pos, plies: Lis
 
     init { plies.forEach(::push) }
     private fun push(m: Int) { pos += now.play(m); moves += m }
+
+    /** The whole game up to position [i], the way Stockfish takes it. With the moves it can see a draw by repetition coming. */
+    fun game(i: Int = moves.size) = (if (pos[0].fen() == Pos.START.fen()) "position startpos" else "position fen ${pos[0].fen()}") +
+        (if (i > 0) " moves " + moves.take(i).joinToString(" ", transform = ::uci) else "")
+
+    /** Every position so far, kept when the game has to be read again after a missed move. */
+    fun past(i: Int = moves.size) = before + pos.take(i + 1).map(::key)
+
+    /**
+     * The engine's lines for position [i], best first, without throwing a win away: a move that allows a third repetition
+     * counts as a draw, and while you're ahead a move back to an earlier position has to be clearly better to come first.
+     */
+    fun order(lines: List<Line>, i: Int = moves.size): List<Line> {
+        if (lines.size < 2) return lines
+        val n = past(i).groupingBy { it }.eachCount()
+        val worth = lines.map { l ->
+            val w = Score.win(l); val m = l.pv.firstOrNull()?.let { pos[i].find(it) } ?: return@map w
+            val q = pos[i].play(m); val c = n[key(q)] ?: 0
+            if (c >= 2 || q.legal.any { (n[key(q.play(it))] ?: 0) >= 2 }) 50.0 else if (c == 1 && w > 55) w - 5 else w
+        }
+        if (lines.indices.all { worth[it] == Score.win(lines[it]) }) return lines
+        return lines.indices.sortedByDescending { worth[it] }.map { lines[it] }
+    }
 
     fun update(seen: Array<Seen>): Change {
         val o = Vision.occ(seen, split, whiteBottom)

@@ -55,7 +55,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private val engine by lazy { Engine(applicationInfo.nativeLibraryDir + "/libstockfish.so") }
     private val prefs by lazy { Prefs(this) }
     private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
-        if (k == "help" || k == "bar" || k == "badges" || k == "arrow") h.post { help = prefs.help; if (state == State.ON) show(rect != null) }
+        if (k == "help" || k == "bar" || k == "badges" || k == "arrow" || k == "simple") h.post { setHelp(); if (state == State.ON) show(rect != null) }
     }
 
     private var running = false
@@ -83,9 +83,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var track: Tracker? = null
     private var looks = Looks()
     private var help = Help.ARROW
+    private var simple = true
+    private fun setHelp() { simple = prefs.simple; help = if (simple) Help.ARROW else prefs.help }
     private val grades = sortedMapOf<Int, Pair<Grade, Double>>()
     private val better = mutableMapOf<Int, String>()
-    @Volatile private var jobs: List<Pos> = emptyList()
+    @Volatile private var jobs: List<Pair<String, Pos>> = emptyList()
     private var buf = IntArray(0)
 
     override fun onCreate() {
@@ -97,7 +99,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     override fun onServiceConnected() {
         h.post {
             looks = try { Looks.load(prefs.p.getString("looks", "") ?: "") } catch (_: Exception) { Looks() }
-            help = prefs.help
+            setHelp()
         }
         wake()
     }
@@ -258,17 +260,21 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         early = null
         if (t == null) { state = State.OFF; asked = true; failed = true; note = "I couldn't read the pieces on this board. Tap below to try again, or send a report so it can be fixed."; return }
         track = t; state = State.ON; note = ""; lost = 0; failed = false
-        grades.clear(); better.clear()
+        grades.clear(); better.clear(); engine.newGame()
         ponder()
     }
 
     /** Reads a game that's already under way. */
-    private fun join(g: Img, r: Board, s: Array<Seen>): Tracker? {
+    private fun join(g: Img, r: Board, s: Array<Seen>, old: Tracker? = null): Tracker? {
         val split = Vision.split(s) ?: return null
         // You're at the bottom: whichever colour has its pieces lower down, on average.
         val w = (0..63).filter { s[it].full && s[it].lum > split }; val b = (0..63).filter { s[it].full && s[it].lum <= split }
         val low = w.map { it shr 3 }.average() >= b.map { it shr 3 }.average()
-        return Start.midGame(s, looks, low, g, r)?.let { Tracker(low, split, it, emptyList(), looks) }
+        return Start.midGame(s, looks, low, g, r)?.let { p ->
+            // Same pieces as before a missed move: keep counting towards the 50-move draw.
+            val same = old != null && old.now.b.sorted() == p.b.sorted()
+            Tracker(low, split, if (same) Pos(p.b, p.white, p.castle, p.ep, old!!.now.half + 2) else p, emptyList(), looks, old?.past() ?: emptyList())
+        }
     }
 
     private fun stop() { wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0 }
@@ -281,7 +287,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             Change.TAKEBACK -> { lost = 0; grades.keys.removeAll { it >= t.moves.size }; ponder() }
             Change.NEW_GAME -> { stop(); track = null; asked = false; note = "" }
             Change.LOST -> {
-                if (++lost == 3) join(g, r, s)?.let { j ->
+                if (++lost == 3) join(g, r, s, t)?.let { j ->
                     // Missed a move: read the board again, but only if it's clearly the same game.
                     if (j.whiteBottom == t.whiteBottom && (0..63).count { j.now.b[it] != t.now.b[it] } <= 10) { track = j; lost = 0; grades.clear(); better.clear(); ponder(); return }
                 }
@@ -293,14 +299,14 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     /** Asks the engine about the position now, then whatever is needed to rate your last move. */
     private fun ponder() {
         val t = track ?: return
-        val list = mutableListOf(t.now)
+        val list = mutableListOf(t.game() to t.now)
         val i = lastYours(t)
-        if (i >= 0 && i !in grades) { list += t.pos[i + 1]; list += t.pos[i] }
+        if (!simple && i >= 0 && i !in grades) for (k in intArrayOf(i + 1, i)) list += t.game(k) to t.pos[k]
         jobs = list; engine.hurry()
         think.execute {
             for ((n, p) in list.withIndex()) {
                 if (jobs !== list) return@execute
-                try { engine.search(p, if (n == 0) 1200 else 400) } catch (e: Exception) {
+                try { engine.search(p.first, p.second, if (n == 0) 1200 else 400) } catch (e: Exception) {
                     Log.w(TAG, "engine", e); engine.close()
                     h.post { note = "The engine stopped (${e.message})."; show(true) }
                     return@execute
@@ -314,9 +320,9 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     private fun rate() {
         val t = track ?: return
-        val i = lastYours(t); if (i < 0 || i in grades) return
-        val a = engine.known[t.pos[i].fen()]?.best ?: return
-        val z = engine.known[t.pos[i + 1].fen()]?.best ?: return
+        val i = lastYours(t); if (simple || i < 0 || i in grades) return
+        val a = engine.known[t.game(i)]?.let { t.order(it.lines, i).firstOrNull() } ?: return
+        val z = engine.known[t.game(i + 1)]?.best ?: return
         val loss = (Score.win(a) - (100 - Score.win(z))).coerceAtLeast(0.0)
         val best = a.pv.firstOrNull() == uci(t.moves[i])
         grades[i] = Grade.of(best, loss) to (if (best) 0.0 else loss)
@@ -356,9 +362,9 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     }
 
     private fun coaching(t: Tracker, area: RectF?): Shown {
-        val e = engine.known[t.now.fen()]; val top = e?.best; val white = t.now.white; val low = t.whiteBottom
+        val lines = engine.known[t.game()]?.let { t.order(it.lines) } ?: emptyList(); val top = lines.firstOrNull(); val white = t.now.white; val low = t.whiteBottom
         fun ahead(l: Line) = (Score.win(l) >= 50) == white
-        val i = lastYours(t); val g = grades[i]?.first
+        val i = lastYours(t); val g = if (simple) null else grades[i]?.first
         val m = if (t.yourTurn && help != Help.RATE) top?.pv?.firstOrNull()?.let { t.now.find(it) } else null
         val win = top?.let { val w = Score.win(it); (if (white) w else 100 - w).toFloat() / 100 }
         val score = if (top == null || t.now.over) "" else Score.text(top, !white)        // from White's side, like Chess.com
@@ -366,15 +372,15 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             State.ON, note, foe, score = score, whiteAhead = top == null || ahead(top), yours = t.yourTurn,
             move = m?.let { t.now.san(it) }, piece = m?.let { abs(t.now.b[it.from].toInt()) } ?: 0,
             result = if (!t.now.over) null else if (!t.now.mate) "Draw" else if (t.yourTurn) "Checkmate" else "You won!",
-            options = if (m == null || help != Help.ARROW) emptyList() else e!!.lines.filter { it.pv.isNotEmpty() }.map { l ->
+            options = if (m == null || help != Help.ARROW) emptyList() else lines.filter { it.pv.isNotEmpty() }.take(if (simple) 1 else 3).map { l ->
                 val w = line(t.now, l.pv, 5); Option(Score.text(l, !white), ahead(l), w.substringBefore(' '), w.substringAfter(' ', ""))
             },
             last = if (g != null) t.pos[i].san(t.moves[i]) else null, grade = g, better = if (g != null && g > Grade.GOOD) better[i] else null,
-            accuracy = if (grades.isEmpty()) null else grades.values.map { Score.accuracy(it.second) }.average().toInt(),
+            simple = simple, accuracy = if (simple || grades.isEmpty()) null else grades.values.map { Score.accuracy(it.second) }.average().toInt(),
             counts = grades.values.groupingBy { it.first }.eachCount(), help = help,
             marks = area?.let { r ->
                 Marks(r, m?.let { Vision.screen(it.from, low) }, if (help == Help.ARROW) m?.let { Vision.screen(it.to, low) } else null,
-                    if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar) win else null, score, Prefs.ARROWS[prefs.arrow])
+                    if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar && !simple) win else null, score, Prefs.ARROWS[prefs.arrow])
             },
         )
     }

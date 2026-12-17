@@ -67,13 +67,17 @@ class Engine(private val path: String) {
     /** Ends the search now running, so a new position is looked at straight away. */
     fun hurry() { if (proc?.isAlive == true) try { send("stop") } catch (_: Exception) {} }
 
-    /** Looks at a position for [ms] milliseconds (blocks). */
-    fun search(p: Pos, ms: Int): Eval {
-        val fen = p.fen()
-        known[fen]?.let { if (it.depth >= 12) return it }
-        if (p.over) return Eval(99, listOf(Line(0, if (p.check) 0 else null, emptyList()))).also { known[fen] = it }
+    /** Call when another game starts. */
+    fun newGame() { another = true; known.clear() }
+    @Volatile private var another = false
+
+    /** Gives Stockfish a game (a UCI position command, ending at [p]) and lets it think for [ms] milliseconds (blocks). */
+    fun search(game: String, p: Pos, ms: Int): Eval {
+        known[game]?.let { if (it.depth >= 12) return it }
+        if (p.over) return Eval(99, listOf(Line(0, if (p.check) 0 else null, emptyList()))).also { known[game] = it }
         ready()
-        send("position fen $fen"); send("go movetime $ms")
+        if (another) { another = false; send("ucinewgame"); send("isready"); until("readyok") }
+        send(game); send("go movetime $ms")
         val lines = sortedMapOf<Int, Line>(); var depth = 0
         while (true) {
             val l = inp.readLine() ?: error("engine stopped")
@@ -82,7 +86,7 @@ class Engine(private val path: String) {
         }
         val e = Eval(depth, lines.values.toList())
         if (known.size > 400) known.clear()
-        if (e.lines.isNotEmpty()) known[fen] = e
+        if (e.lines.isNotEmpty()) known[game] = e
         return e
     }
 

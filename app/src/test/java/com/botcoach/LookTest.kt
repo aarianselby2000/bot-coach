@@ -61,6 +61,7 @@ class LookTest {
             accuracy = 87, counts = mapOf(Grade.BEST to 9, Grade.GOOD to 5, Grade.INACCURACY to 2, Grade.BLUNDER to 1))
         game("playing", on, "f3", "g5", "c4", Grade.BEST, 0.56f, false)
         game("card", on, "c4", "f7", null, null, 0.56f, true)
+        game("simple", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, options = opts.take(1), simple = true), "f3", "g5", null, null, null, true)
         game("ask_bot", Shown(State.ASK, foe = "Martin", sign = Sign.BOT), null, null, null, null, null, true)
         game("ask_unknown", Shown(State.ASK), null, null, null, null, null, true)
         game("failed", Shown(State.OFF, "I couldn't read the pieces on this board. Tap below to try again, or send a report so it can be fixed.", failed = true), null, null, null, null, null, true)
@@ -70,6 +71,7 @@ class LookTest {
         for (d in intArrayOf(R.drawable.ic_launcher_bg, R.drawable.ic_launcher_fg)) c.getDrawable(d)!!.apply { setBounds(0, 0, 324, 324); draw(Canvas(b)) }
         File("build/look").mkdirs(); FileOutputStream("build/look/icon.png").use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val s = Setup(true, "Stockfish 19 runs on the phone, so it works without internet.", "Version 1.1 (build 2)", false, Help.ARROW, true, true, 0)
+        shot("settings_simple", 3100) { SettingsScreen(Setup(true, s.engine, s.update, false, Help.ARROW, true, true, 0, true), SetupActs()) }
         shot("settings", 3100) { SettingsScreen(s, SetupActs()) }
         shot("settings_off", 3500) { SettingsScreen(Setup(false, s.engine, s.update, false, Help.PIECE, true, true, 1), SetupActs()) }
     }

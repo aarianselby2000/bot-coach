@@ -49,7 +49,7 @@ class Shown(
     val state: State, val note: String = "", val foe: String? = null, val sign: Sign = Sign.NONE,
     val score: String = "", val whiteAhead: Boolean = true, val yours: Boolean = false, val move: String? = null, val piece: Int = 0, val result: String? = null,
     val options: List<Option> = emptyList(), val last: String? = null, val grade: Grade? = null, val better: String? = null,
-    val accuracy: Int? = null, val counts: Map<Grade, Int> = emptyMap(), val help: Help = Help.ARROW, val marks: Marks? = null, val failed: Boolean = false,
+    val accuracy: Int? = null, val counts: Map<Grade, Int> = emptyMap(), val help: Help = Help.ARROW, val marks: Marks? = null, val failed: Boolean = false, val simple: Boolean = false,
 )
 
 class Ui { var shown by mutableStateOf(Shown(State.OFF)); var open by mutableStateOf(false) }
@@ -167,7 +167,7 @@ private fun Coaching(s: Shown, a: Acts) {
         }
     }
     if (s.note.isNotEmpty()) Note(s.note)
-    Choice(Help.entries.map { it.label }, s.help.ordinal) { a.help(Help.entries[it]) }
+    if (!s.simple) Choice(Help.entries.map { it.label }, s.help.ordinal) { a.help(Help.entries[it]) }
     if (s.accuracy != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column {
             Text("${s.accuracy}%", color = Tone.Text, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)

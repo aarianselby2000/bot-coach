@@ -37,12 +37,12 @@ import kotlin.math.abs
 
 class Setup(
     val on: Boolean, val engine: String, val update: String, val checking: Boolean,
-    val help: Help, val bar: Boolean, val badges: Boolean, val arrow: Int,
+    val help: Help, val bar: Boolean, val badges: Boolean, val arrow: Int, val simple: Boolean = false,
 )
 
 class SetupActs(
     val access: () -> Unit = {}, val info: () -> Unit = {}, val test: () -> Unit = {}, val chess: () -> Unit = {}, val update: () -> Unit = {},
-    val help: (Help) -> Unit = {}, val bar: (Boolean) -> Unit = {}, val badges: (Boolean) -> Unit = {}, val arrow: (Int) -> Unit = {},
+    val help: (Help) -> Unit = {}, val bar: (Boolean) -> Unit = {}, val badges: (Boolean) -> Unit = {}, val arrow: (Int) -> Unit = {}, val simple: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -68,17 +68,23 @@ fun SettingsScreen(s: Setup, a: SetupActs) = Box(Modifier.fillMaxSize().backgrou
 
         Panel("During a game") {
             Preview(s)
-            Choice(Help.entries.map { it.label }, s.help.ordinal) { a.help(Help.entries[it]) }
-            Note(s.help.note)
-            if (s.help != Help.RATE) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Toggle("Just Stockfish's move", s.simple, a.simple)
+            if (s.simple) Note("Passes the game to Stockfish and shows its move. Turn this off for grades, the winning bar and less help.")
+            else {
+                Choice(Help.entries.map { it.label }, s.help.ordinal) { a.help(Help.entries[it]) }
+                Note(s.help.note)
+            }
+            if (s.simple || s.help != Help.RATE) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Marker color", color = Tone.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                 Prefs.ARROWS.forEachIndexed { i, c ->
                     val ring = if (i == s.arrow) Color.White else Color.Transparent
                     Box(Modifier.size(38.dp).clip(CircleShape).clickable { a.arrow(i) }.border(2.5.dp, ring, CircleShape).padding(6.dp).background(Color(c), CircleShape))
                 }
             }
-            Toggle("Show who's winning", s.bar, a.bar)
-            Toggle("Mark my moves on the board", s.badges, a.badges)
+            if (!s.simple) {
+                Toggle("Show who's winning", s.bar, a.bar)
+                Toggle("Mark my moves on the board", s.badges, a.badges)
+            }
         }
 
         Panel("Bots only") {
@@ -109,8 +115,8 @@ private fun Preview(s: Setup) = BoxWithConstraints(Modifier.fillMaxWidth()) {
         AndroidView({ BoardView(it, true) }, Modifier.fillMaxSize(), update = { v ->
             fun at(sq: Int) = Vision.screen(sq, true) - 32                // counted from the half's own corner
             v.marks = Marks(
-                RectF(0f, top, px, top + px), if (s.help == Help.RATE) null else at(1), if (s.help == Help.ARROW) at(18) else null,
-                if (s.badges) at(26) else null, if (s.badges) Grade.BEST else null, if (s.bar) 0.58f else null, "+0.4", Prefs.ARROWS[s.arrow],
+                RectF(0f, top, px, top + px), if (!s.simple && s.help == Help.RATE) null else at(1), if (s.simple || s.help == Help.ARROW) at(18) else null,
+                if (s.badges && !s.simple) at(26) else null, if (s.badges && !s.simple) Grade.BEST else null, if (s.bar && !s.simple) 0.58f else null, "+0.4", Prefs.ARROWS[s.arrow],
             )
         })
     }

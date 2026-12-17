@@ -13,9 +13,9 @@ Needs Android 14 or newer and a 64-bit phone.
 ## Use
 1. Start a bot game in the Chess.com app, with or without a clock.
 2. Bot Coach asks if it's a bot. If it recognized the bot screens, tap yes. If it couldn't tell, hold the button for a second. It asks again for every new game. You can also join a game that's already going: tap the button, then I'm playing a bot.
-3. The arrow is the best move. The bar above the board shows who is winning (white part = White). Each of your moves gets a mark: star (best), check (good), ?! (inaccuracy), ? (mistake), ?? (blunder).
-4. Tap the floating button for the top three moves, your accuracy, less help, or to share the game as PGN to an app such as Chessis. Drag the button to move it.
-5. In the Bot Coach app you can change the amount of help and the marker color, or turn off the bar and the marks. The small board there shows how it will look. Check for update is there too.
+3. Bot Coach passes the whole game to Stockfish and the arrow shows its move. It avoids repeating moves into a draw when you're winning. To see more, open the Bot Coach app and turn off Just Stockfish's move. Then the bar above the board shows who is winning (white part = White). Each of your moves gets a mark: star (best), check (good), ?! (inaccuracy), ? (mistake), ?? (blunder).
+4. Tap the floating button to see the move, stop, or share the game as PGN to an app such as Chessis. Drag the button to move it.
+5. With Just Stockfish's move off, the button also shows the top three moves, your accuracy and less help. In the Bot Coach app you can change the amount of help and the marker color, or turn off the bar and the marks. The small board there shows how it will look. Check for update is there too.
 
 ## Bots only
 Chess.com allows outside help against its bots and bans it against people. Bot Coach looks for things only bot games have (the Challenge, Friendly and Assisted choices, the Hint and Undo buttons) and things only games against people have (searching for an opponent, offering a draw). With a person it stays off. A clock is ignored, because bots can have one. It can miss a game against a person, so your answer is what counts.

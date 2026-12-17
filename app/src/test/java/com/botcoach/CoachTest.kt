@@ -159,6 +159,46 @@ class GuardTest {
         assertEquals("Martin (250)", Guard.name(listOf("10:00", "+3", "Martin (250) 9:58")))
     }
 
+    private fun tracker(p: Pos, before: List<String> = emptyList()) = Tracker(true, 128f, p, emptyList(), Looks(), before)
+    private fun Tracker.play(u: String) { val m = now.find(u)!!; pos += now.play(m); moves += m }
+
+    @Test fun sendsTheWholeGame() {
+        val t = tracker(Pos.START); assertEquals("position startpos", t.game())
+        for (u in listOf("g1f3", "g8f6", "f3g1")) t.play(u)
+        assertEquals("position startpos moves g1f3 g8f6 f3g1", t.game()); assertEquals("position startpos moves g1f3", t.game(1))
+        val f = "4k3/P7/8/8/8/8/8/R3K3 w Q - 0 1"; val u = tracker(Pos.parse(f)); u.play("a7a8q")
+        assertEquals("position fen $f moves a7a8q", u.game())
+    }
+
+    /** An engine that likes shuffling its rook best, against a bot that shuffles its king: a draw unless the loop is broken. */
+    private fun most(guard: Boolean, rejoin: Boolean): Int {
+        var t = tracker(Pos.parse("7k/8/8/8/8/8/PPP5/R3K3 w - - 0 1")); val rnd = Random(3); var most = 1
+        for (n in 0 until 24) {
+            val shuffle = if (t.now.b[0].toInt() == 4) "a1b1" else "b1a1"
+            val ls = (listOf(shuffle) + t.now.legal.map(::uci).filter { it != shuffle && it[0] in "abc" && it[1] == '2' }.shuffled(rnd).take(2))
+                .filter { t.now.find(it) != null }.mapIndexed { i, u -> Line(900 - 20 * i, null, listOf(u)) }
+            val m = (if (guard) t.order(ls) else ls).firstOrNull()?.pv?.first() ?: break
+            t.play(m); t.play(t.now.legal.map(::uci).sorted().let { l -> if (t.now.b[63].toInt() == -6) l.first { it == "h8g8" } else if ("g8h8" in l) "g8h8" else l.first() })
+            most = maxOf(most, t.past().groupingBy { it }.eachCount().values.max())
+            if (m != shuffle) break
+            if (rejoin) t = tracker(t.now, t.past().dropLast(1))
+        }
+        return most
+    }
+
+    @Test fun leavesALoopWhenWinning() {
+        assertTrue(most(guard = false, rejoin = false) >= 3)
+        assertTrue(most(guard = true, rejoin = false) < 3); assertTrue(most(guard = true, rejoin = true) < 3)
+    }
+
+    @Test fun takesADrawWhenLosing() {
+        val t = tracker(Pos.parse("k7/8/8/8/8/8/q7/4K2R w - - 0 1"))
+        repeat(2) { for (u in listOf("h1g1", "a2b2", "g1h1", "b2a2")) t.play(u) }
+        val a = Line(-700, null, listOf("h1h2")); val b = Line(-750, null, listOf("h1g1"))
+        assertEquals(b, t.order(listOf(a, b)).first())
+        val c = Line(30, null, listOf("h1h2")); assertEquals(listOf(c), t.order(listOf(c)))
+    }
+
     @Test fun engineText() {
         val (d, n, l) = Engine.parse("info depth 18 seldepth 25 multipv 2 score cp 31 nodes 123 nps 1 hashfull 2 tbhits 0 time 900 pv e2e4 e7e5 g1f3")!!
         assertEquals(18, d); assertEquals(2, n); assertEquals(31, l.cp); assertEquals(listOf("e2e4", "e7e5", "g1f3"), l.pv)
