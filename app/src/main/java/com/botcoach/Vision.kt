@@ -151,8 +151,14 @@ object Vision {
 
 /** What each piece looks like with your piece style, learned from the starting position. */
 class Looks(val of: MutableMap<Int, MutableList<IntArray>> = mutableMapOf()) {
-    fun learn(seen: Array<Seen>, p: Pos, whiteBottom: Boolean) {
+    /** Filled outlines, pawn to king. Unlike [of] they look the same on light and dark squares. */
+    var shapes: List<List<Shapes.Outline>>? = null
+
+    fun learn(seen: Array<Seen>, p: Pos, whiteBottom: Boolean, g: Img? = null, b: Board? = null) {
         of.clear()
+        if (g != null && b != null) shapes = (1..6).map { t ->
+            (0..63).filter { abs(p.b[it].toInt()) == t }.mapNotNull { Shapes.outline(g, b, Vision.screen(it, whiteBottom)) }
+        }.takeIf { l -> l.all { it.isNotEmpty() } }
         for (i in 0..63) if (p.b[i].toInt() != 0) of.getOrPut(p.b[i].toInt()) { mutableListOf() }.let { l ->
             if (l.size < 4) l += seen[Vision.screen(i, whiteBottom)].patch
         }
@@ -164,6 +170,11 @@ class Looks(val of: MutableMap<Int, MutableList<IntArray>> = mutableMapOf()) {
         var d = 0f
         for (i in a.indices) d += if (a[i] < 0 && b[i] < 0) 0f else if (a[i] < 0 || b[i] < 0) 1f else abs(a[i] - b[i]) / 255f
         return d
+    }
+
+    fun saveShapes() = shapes?.joinToString(";") { l -> l.joinToString("|") { o -> "${o.height},${o.width}," + o.grid.joinToString("") { if (it) "1" else "0" } } } ?: ""
+    fun loadShapes(s: String) {
+        shapes = if (s.isBlank()) null else s.split(';').map { l -> l.split('|').map { o -> o.split(',').let { (h, w, g) -> Shapes.Outline(BooleanArray(g.length) { i -> g[i] == '1' }, h.toFloat(), w.toFloat()) } } }
     }
 
     fun save() = of.entries.joinToString(";") { (k, v) -> "$k:" + v.joinToString("|") { p -> p.joinToString(",") } }
@@ -279,8 +290,13 @@ class Start(val whiteBottom: Boolean, val split: Float, val plies: List<Int>) {
          */
         fun midGame(seen: Array<Seen>, looks: Looks, whiteBottom: Boolean, g: Img? = null, r: Board? = null): Pos? {
             val o = Vision.occ(seen, Vision.split(seen) ?: return null, whiteBottom)
-            val b = if (looks.of.size == 12) ByteArray(64) { if (o[it].toInt() == 0) 0 else looks.piece(seen[Vision.screen(it, whiteBottom)], o[it].toInt()).toByte() }
-                else Shapes.name(g ?: return null, r ?: return null, o, whiteBottom) ?: return null
+            if (g == null || r == null) return null
+            looks.shapes?.let { l -> Shapes.match(g, r, o, whiteBottom, l)?.let { real(it, whiteBottom) } }?.let { return it }
+            return Shapes.name(g, r, o, whiteBottom)?.let { real(it, whiteBottom) }
+        }
+
+        /** The position these pieces make, or null if it can't be a real one. */
+        private fun real(b: ByteArray, whiteBottom: Boolean): Pos? {
             if (b.count { it.toInt() == 6 } != 1 || b.count { it.toInt() == -6 } != 1) return null
             var cs = 0
             if (b[4].toInt() == 6) { if (b[7].toInt() == 4) cs += 1; if (b[0].toInt() == 4) cs += 2 }

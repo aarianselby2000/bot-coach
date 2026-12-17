@@ -21,6 +21,9 @@ object Guard {
         }
     }
 
+    /** The words that say it's a person, to show you why Bot Coach stays off. */
+    fun why(text: String): String? = PEOPLE.find(text.lowercase())?.value
+
     private val CLOCK = Regex("""\d{1,2}\s?:\s?\d\d(\.\d)?""")
 
     /** The opponent's name from the text above the board, for the question "Is ... a bot?". */

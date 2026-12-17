@@ -23,7 +23,7 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
-class HoldTest {
+class PressTest {
     private var yes = 0
     private val ui = Ui().apply { shown = Shown(State.ASK); open = true }
     private lateinit var v: View
@@ -41,7 +41,7 @@ class HoldTest {
     }
     private val Modifier0 = androidx.compose.ui.Modifier.fillMaxSize()
 
-    private fun run(ms: Long) { var t = 0L; while (t < ms) { main.idleFor(Duration.ofMillis(16)); t += 16; if (t % 480 == 0L) ui.shown = Shown(ui.shown.state, sign = ui.shown.sign) } }
+    private fun run(ms: Long) { var t = 0L; while (t < ms) { main.idleFor(Duration.ofMillis(16)); t += 16; if (t % 480 == 0L) ui.shown = Shown(ui.shown.state, busy = ui.shown.busy) } }
 
     private var down = 0L
     private fun touch(action: Int, x: Float, y: Float) {
@@ -57,8 +57,7 @@ class HoldTest {
         touch(MotionEvent.ACTION_UP, x, y); run(300)
     }
 
-    @Test(timeout = 60000) fun holdWorks() { setup(); press(1500); assertEquals(1, yes) }
-    @Test(timeout = 60000) fun holdWorksWithAMovingFinger() { setup(); press(1500, 12f); assertEquals(1, yes) }
-    @Test(timeout = 60000) fun aTapIsNotAHold() { setup(); press(96); assertEquals(0, yes) }
-    @Test(timeout = 60000) fun aTapIsEnoughForAKnownBot() { ui.shown = Shown(State.ASK, sign = Sign.BOT); setup(); press(96); assertEquals(1, yes) }
+    @Test(timeout = 60000) fun aTapIsEnough() { setup(); press(96); assertEquals(1, yes) }
+    @Test(timeout = 60000) fun aLongPressWorksToo() { setup(); press(1500); assertEquals(1, yes) }
+    @Test(timeout = 60000) fun oneTapWhileReading() { ui.shown = Shown(State.ASK, busy = true); setup(); press(96); assertEquals(0, yes) }
 }

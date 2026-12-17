@@ -49,7 +49,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     private val main = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("coach").apply { start() }
-    private val h = Handler(thread.looper)                       // looking and game tracking happen here only
+    internal val h = Handler(thread.looper)                       // looking and game tracking happen here only
     private val think = Executors.newSingleThreadExecutor()      // the engine
     private val reader by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private val engine by lazy { Engine(applicationInfo.nativeLibraryDir + "/libstockfish.so") }
@@ -60,8 +60,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     private var running = false
     private var idle = 0
-    @Volatile private var state = State.OFF
-    private var note = ""
+    @Volatile internal var state = State.OFF
+    internal var note = ""
     private var failed = false                                   // the last yes didn't lead to coaching
     private var rect: Board? = null
     private var onScreen: RectF? = null
@@ -73,6 +73,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var asked = false                                    // this game was already asked about
     private var wantAsk = false                                  // you tapped the button
     private var wantBegin = false                                // you said it's a bot
+    private var tries = 0                                        // looks spent on reading the board after your yes
+    private var because = ""                                     // words that say it's a person
     private var wantReport = false
     private var early: Tracker? = null                           // follows the moves made before you answer
     private var foe: String? = null
@@ -80,7 +82,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var botSeenAt = 0L                                   // when the bot setup screen was last up
     private var personSeenAt = 0L                                // when it was last looking for a person
     private var readAt = 0L
-    private var track: Tracker? = null
+    internal var track: Tracker? = null
     private var looks = Looks()
     private var help = Help.ARROW
     private var simple = true
@@ -98,7 +100,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     override fun onServiceConnected() {
         h.post {
-            looks = try { Looks.load(prefs.p.getString("looks", "") ?: "") } catch (_: Exception) { Looks() }
+            looks = try { Looks.load(prefs.p.getString("looks", "") ?: "").apply { loadShapes(prefs.p.getString("shapes", "") ?: "") } } catch (_: Exception) { Looks() }
             setHelp()
         }
         wake()
@@ -136,8 +138,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                         hard?.recycle(); r.hardwareBuffer.close()
                         if (b != null && b.width > 1100) { val big = b; b = Bitmap.createScaledBitmap(big, 1080, big.height * 1080 / big.width, true); big.recycle() }
                         if (b != null) { look(b, area, win); b.recycle() }
-                    } catch (e: Exception) { Log.w(TAG, "look failed", e) }
-                    again(if (state == State.ON) 450 else 800)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "look failed", e)
+                        if (wantBegin) { cant("Reading the board failed ($e)."); show(false) }
+                    }
+                    again(if (wantBegin) 300 else if (state == State.ON) 450 else 800)
                 }
                 override fun onFailure(code: Int) { Log.w(TAG, "screenshot failed $code"); again(1000) }
             })
@@ -146,7 +151,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     private fun again(ms: Long) { h.removeCallbacks(tick); h.postDelayed(tick, ms) }
 
-    private fun look(b: Bitmap, area: Rect, win: AccessibilityWindowInfo) {
+    internal fun look(b: Bitmap, area: Rect, win: AccessibilityWindowInfo?) {
         if (buf.size != b.width * b.height) buf = IntArray(b.width * b.height)
         b.getPixels(buf, 0, b.width, 0, 0, b.width, b.height)
         val img = Img(b.width, b.height, buf)
@@ -157,7 +162,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 // Left the board before the game got going: the next one could be anyone, so ask again.
                 if (state == State.ON && (track?.moves?.size ?: 0) <= 1) { stop(); track = null; asked = false }
                 if (state == State.PERSON || state == State.ASK) { state = State.OFF; asked = false; wantBegin = false }
-                note = ""
+                note = ""; failed = false
             }
             between(b, win)
             if (wantReport) { wantReport = false; report(b, null) }
@@ -181,12 +186,13 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 if (wantAsk || (start != null && !asked && state == State.OFF)) {
                     wantAsk = false; asked = true
                     sign = who(b, found, win)
-                    if (sign == Sign.PERSON) person() else { state = State.ASK; note = ""; failed = false; wantBegin = false; early = start?.let { fresh(it, s) } }
+                    if (sign == Sign.PERSON) person() else { state = State.ASK; note = ""; failed = false; wantBegin = false; early = start?.let { fresh(it, img, found, s) } }
                 }
             }
             State.ASK -> {
-                if (early?.update(s) == Change.LOST) early = null
-                if (early == null) early = Start.match(s)?.let { fresh(it, s) }
+                val c = early?.update(s)
+                if (c == Change.LOST || c == Change.NEW_GAME) early = null
+                if (early == null) early = Start.match(s)?.let { fresh(it, img, found, s) }
                 if (wantBegin) begin(img, found, s)
             }
             State.ON -> follow(img, found, s)
@@ -196,27 +202,30 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     private fun person() {
         stop(); track = null; state = State.PERSON
-        note = "The screen shows things only games against people have, so Bot Coach stays off."
+        note = "The screen says \"$because\", which only games against people have, so Bot Coach stays off. " +
+            "If this really is a bot, wait 20 seconds and tap Check again, or send a report so it can be fixed."
     }
 
     /** On screens without a board: setting up a bot game, or looking for a person to play. */
-    private fun between(b: Bitmap, win: AccessibilityWindowInfo) {
+    private fun between(b: Bitmap, win: AccessibilityWindowInfo?) {
         var t = words(win)
         val now = System.currentTimeMillis()
         if (t.length < 30 && now - readAt > 1500) { readAt = now; t += "\n" + read(b, 0, b.height).joinToString("\n") }
         when (Guard.sign(t)) {
             Sign.BOT -> { botSeenAt = now; personSeenAt = 0 }
-            Sign.PERSON -> { personSeenAt = now; botSeenAt = 0; if (state == State.ON) { stop(); track = null; asked = false } }
+            Sign.PERSON -> { because = Guard.why(t) ?: ""; personSeenAt = now; botSeenAt = 0; if (state == State.ON) { stop(); track = null; asked = false } }
             Sign.NONE -> {}
         }
     }
 
     /** Who this game is against, going by the words around the board and the screen you came from. */
-    private fun who(b: Bitmap, r: Board, win: AccessibilityWindowInfo): Sign {
+    private fun who(b: Bitmap, r: Board, win: AccessibilityWindowInfo?): Sign {
         val y0 = (r.y - r.s * 1.4f).toInt().coerceAtLeast((b.height * 0.04f).toInt())
         val above = read(b, y0, r.y.toInt())
         foe = Guard.name(above)
-        val here = Guard.sign((listOf(words(win)) + above + read(b, (r.y + r.size).toInt(), b.height)).joinToString("\n"))
+        val t = (listOf(words(win)) + above + read(b, (r.y + r.size).toInt(), b.height)).joinToString("\n")
+        val here = Guard.sign(t)
+        if (here == Sign.PERSON) because = Guard.why(t) ?: ""
         val now = System.currentTimeMillis()
         return when {
             here == Sign.BOT -> here
@@ -227,54 +236,68 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     }
 
     /** The app's own text, the way a screen reader gets it. */
-    private fun words(win: AccessibilityWindowInfo): String {
+    private fun words(win: AccessibilityWindowInfo?): String {
         val out = StringBuilder(); var n = 0
         fun walk(v: AccessibilityNodeInfo?) {
             if (v == null || ++n > 500) return
             v.text?.let { out.append(it).append('\n') }; v.contentDescription?.let { out.append(it).append('\n') }
             for (i in 0 until v.childCount) walk(v.getChild(i))
         }
-        try { walk(win.root) } catch (e: Exception) { Log.w(TAG, "words", e) }
+        try { walk(win?.root) } catch (e: Exception) { Log.w(TAG, "words", e) }
         return out.toString()
     }
+
+    internal var text: List<String>? = null                      // stands in for the text reader in tests
 
     /** Reads the text in part of the picture. Empty if there is none or the reader isn't ready. */
     private fun read(b: Bitmap, y0: Int, y1: Int): List<String> {
         if (y1 - y0 < 32) return emptyList()
         val crop = Bitmap.createBitmap(b, 0, y0, b.width, y1 - y0)
+        text?.let { return it }
         return try { Tasks.await(reader.process(InputImage.fromBitmap(crop, 0)), 4, TimeUnit.SECONDS).textBlocks.flatMap { it.lines }.map { it.text } }
         catch (e: Exception) { Log.w(TAG, "no text", e); emptyList() }
     }
 
     // ---------- the game ----------
 
-    private fun fresh(st: Start, s: Array<Seen>) = Tracker(st.whiteBottom, st.split, Pos.START, st.plies, looks).also {
-        looks.learn(s, it.now, st.whiteBottom)
-        prefs.p.edit().putString("looks", looks.save()).apply()
+    private fun fresh(st: Start, g: Img, r: Board, s: Array<Seen>) = Tracker(st.whiteBottom, st.split, Pos.START, st.plies, looks).also {
+        looks.learn(s, it.now, st.whiteBottom, g, r)
+        prefs.p.edit().putString("looks", looks.save()).putString("shapes", looks.saveShapes()).apply()
     }
 
     /** You said it's a bot: carry on from the start that was seen, or read a game under way. */
     private fun begin(g: Img, r: Board, s: Array<Seen>) {
-        wantBegin = false
         val t = early ?: join(g, r, s)
-        early = null
-        if (t == null) { state = State.OFF; asked = true; failed = true; note = "I couldn't read the pieces on this board. Tap below to try again, or send a report so it can be fixed."; return }
+        if (t == null) {
+            if (++tries < 6) return                              // something may be in the way for a moment: look again
+            cant(if (Vision.split(s) == null) "I can see the board, but can't tell the white pieces from the black ones."
+                else "I can see the board, but can't tell which piece is which.")
+            return
+        }
+        wantBegin = false; early = null
         track = t; state = State.ON; note = ""; lost = 0; failed = false
         grades.clear(); better.clear(); engine.newGame()
         ponder()
     }
 
+    /** The yes didn't lead to coaching: say why in the card. */
+    private fun cant(why: String) {
+        stop(); asked = true; failed = true
+        note = "$why Tap below to try again, or send a report so it can be fixed."
+    }
+
     /** Reads a game that's already under way. */
     private fun join(g: Img, r: Board, s: Array<Seen>, old: Tracker? = null): Tracker? {
         val split = Vision.split(s) ?: return null
-        // You're at the bottom: whichever colour has its pieces lower down, on average.
+        // You're at the bottom: whichever colour has its pieces lower down, on average. If that makes no sense, the other way.
         val w = (0..63).filter { s[it].full && s[it].lum > split }; val b = (0..63).filter { s[it].full && s[it].lum <= split }
-        val low = w.map { it shr 3 }.average() >= b.map { it shr 3 }.average()
-        return Start.midGame(s, looks, low, g, r)?.let { p ->
+        val low = old?.whiteBottom ?: (w.map { it shr 3 }.average() >= b.map { it shr 3 }.average())
+        for (wb in if (old != null) listOf(low) else listOf(low, !low)) Start.midGame(s, looks, wb, g, r)?.let { p ->
             // Same pieces as before a missed move: keep counting towards the 50-move draw.
             val same = old != null && old.now.b.sorted() == p.b.sorted()
-            Tracker(low, split, if (same) Pos(p.b, p.white, p.castle, p.ep, old!!.now.half + 2) else p, emptyList(), looks, old?.past() ?: emptyList())
+            return Tracker(wb, split, if (same) Pos(p.b, p.white, p.castle, p.ep, old!!.now.half + 2) else p, emptyList(), looks, old?.past() ?: emptyList())
         }
+        return null
     }
 
     private fun stop() { wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0 }
@@ -287,11 +310,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             Change.TAKEBACK -> { lost = 0; grades.keys.removeAll { it >= t.moves.size }; ponder() }
             Change.NEW_GAME -> { stop(); track = null; asked = false; note = "" }
             Change.LOST -> {
-                if (++lost == 3) join(g, r, s, t)?.let { j ->
+                if (++lost >= 3) join(g, r, s, t)?.let { j ->
                     // Missed a move: read the board again, but only if it's clearly the same game.
                     if (j.whiteBottom == t.whiteBottom && (0..63).count { j.now.b[it] != t.now.b[it] } <= 10) { track = j; lost = 0; grades.clear(); better.clear(); ponder(); return }
                 }
-                if (lost >= 5) { stop(); asked = true; failed = true; note = "I lost track of the game. If it's still the bot game, tap below to carry on." }
+                if (lost >= 10) { stop(); asked = true; failed = true; note = "I lost track of the game. If it's still the bot game, tap below to carry on." }
             }
         }
     }
@@ -355,7 +378,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         val t = track; val area = onScreen
         val v = when (state) {
             State.OFF, State.PERSON -> Shown(state, note, failed = failed)
-            State.ASK -> Shown(state, foe = foe, sign = sign)
+            State.ASK -> Shown(state, foe = foe, sign = sign, busy = wantBegin)
             State.ON -> if (t == null) return else coaching(t, if (board) area else null)
         }
         main.post { draw(v) }
@@ -394,7 +417,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private val at by lazy {
         params(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { x = prefs.p.getInt("x", dp(8)); y = prefs.p.getInt("y", dp(40)) }
     }
-    private val acts by lazy {
+    internal val acts by lazy {
         Acts(
             tap = { ui.open = !ui.open },
             drag = { dx, dy ->
@@ -403,7 +426,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 box?.let { wm.updateViewLayout(it, at) }
                 prefs.p.edit().putInt("x", at.x).putInt("y", at.y).apply()
             },
-            yes = { h.post { if (state == State.ASK) { wantBegin = true; again(0) } } },
+            yes = { h.post { if (state == State.ASK) { wantBegin = true; tries = 0; show(false); again(0) } } },
             no = { ui.open = false; h.post { stop(); asked = true; failed = false; note = "Off for this game."; show(true) } },
             start = { h.post { wantAsk = true; lastKey = ""; again(0) } },
             stop = { ui.open = false; h.post { stop(); asked = true; note = "Stopped. Tap below to carry on."; show(true) } },
@@ -451,7 +474,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             val txt = File(dir, "bot-coach-report.txt")
             txt.writeText(buildString {
                 append("Bot Coach $v on Android ${android.os.Build.VERSION.RELEASE}, picture ${b.width} x ${b.height}\n")
-                append("state $state, board $rect, said $sign, learned ${looks.of.size} of 12 pieces, note: $note\n")
+                append("state $state, board $rect, said $sign $because, learned ${looks.of.size} of 12 pieces, note: $note\n")
                 track?.let { append("position ${it.now.fen()}\n") }
                 if (s == null) append("no board found\n") else {
                     append("light/dark split ${Vision.split(s)}, start ${Start.match(s) != null}\n")

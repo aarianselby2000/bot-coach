@@ -64,6 +64,24 @@ object Shapes {
         return diff / all.toFloat() + 0.4f * abs(a.height / tallA - t.height / tallT) + 0.6f * abs(a.width / a.height - t.width / t.height)
     }
 
+    /** Names every piece by the outlines learned from your own piece style. Null if any of them is a poor match. */
+    fun match(g: Img, b: Board, occ: ByteArray, whiteBottom: Boolean, learned: List<List<Outline>>): ByteArray? {
+        val res = ByteArray(64)
+        for (side in intArrayOf(1, -1)) {
+            val c = (0..63).filter { occ[it].toInt() == side }.associateWith { i ->
+                val o = outline(g, b, Vision.screen(i, whiteBottom)) ?: return null
+                FloatArray(7) { t -> if (t == 0 || (t == 1 && (i < 8 || i > 55))) 9f else learned[t - 1].minOf { cost(o, 1f, it, 1f) } }
+            }
+            val king = c.keys.minByOrNull { i -> (c[i]!![6] + 0.02f) / ((1..5).minOf { t -> c[i]!![t] } + 0.02f) } ?: return null
+            for ((i, f) in c) {
+                val t = if (i == king) 6 else (1..5).minByOrNull { f[it] }!!
+                if (f[t] > 0.2f) return null
+                res[i] = (t * side).toByte()
+            }
+        }
+        return res
+    }
+
     /**
      * Names every piece. Pieces that look the same are grouped first, then whole groups are named together by outline and
      * by the rules: one king a side, no pawns on the last rows, rarely more than two of anything else. [occ] says whose

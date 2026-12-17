@@ -39,6 +39,9 @@ class CoachTest {
     private fun mix(a: Int, b: Int, t: Int): Int { fun c(s: Int) = ((a shr s and 255) * (255 - t) + (b shr s and 255) * t) / 255 shl s
         return c(16) or c(8) or c(0) }
 
+    internal fun screen(p: Pos, wb: Boolean, theme: Int) = draw(p, wb, themes[theme])
+    internal fun style(n: Int) { use = n }
+
     /** A phone-like screen with the board on it: highlights, coordinates, move dots, and other stuff around it. */
     private fun draw(p: Pos, wb: Boolean, t: Theme, top: Int = 620, last: Int? = null, dots: List<Int> = emptyList()): Img {
         val sp = sp; val W = 1080; val H = 2316; val S = 135; val r = Random(5)
@@ -111,19 +114,19 @@ class CoachTest {
             var p = Pos.START
             if (!wb) p = p.play(p.legal.random(rnd))          // the bot moved before you pressed yes
             var rect = Vision.find(draw(p, wb, t))!!
-            var seen = Vision.read(draw(p, wb, t), rect)
+            val img0 = draw(p, wb, t); var seen = Vision.read(img0, rect)
             val st = Start.match(seen)
             assertNotNull("start game $g", st)
             assertEquals(wb, st!!.whiteBottom)
-            all.learn(seen, p, wb)
+            all.learn(seen, p, wb, img0, rect)
             val tr = Tracker(wb, st.split, Pos.START, st.plies, all)
             assertEquals(p.fen(), tr.now.fen())
-            val hist = mutableListOf(p)
+            val hist = mutableListOf(p); var pic: Img? = null
             for (n in 0 until 45) {
                 var last = 0
                 for (k in 0..(n % 2)) { if (p.over) break; last = p.legal.random(rnd); p = p.play(last); hist += p }
                 val dots = (0..63).filter { p.b[it].toInt() == 0 && rnd.nextInt(5) == 0 }
-                val img = draw(p, wb, t, last = last, dots = dots)
+                val img = draw(p, wb, t, last = last, dots = dots); pic = img
                 rect = Vision.find(img, rect)!!
                 seen = Vision.read(img, rect)
                 val o = Vision.occ(seen, tr.split, wb)
@@ -138,7 +141,8 @@ class CoachTest {
             }
             assertArrayEquals("game $g ${p.fen()} vs ${tr.now.fen()}", p.occ, tr.now.occ)
             if (!p.over) {
-                val mid = Start.midGame(seen, Looks.load(all.save()), wb)
+                val mid = Start.midGame(seen, Looks.load(all.save()).apply { loadShapes(all.saveShapes()) }, wb, pic, rect)
+                if (mid == null) println("UNREAD $g")
                 if (mid != null) {
                     assertArrayEquals("pieces game $g", p.b, mid.b)
                     assertEquals(Change.NEW_GAME, Tracker(wb, tr.split, mid, emptyList(), all).update(Vision.read(draw(Pos.START, wb, t), rect)))
@@ -147,7 +151,7 @@ class CoachTest {
             }
             assertEquals(Change.NEW_GAME, tr.update(Vision.read(draw(Pos.START, wb, t), rect)))
         }
-        println("frames $frames mids $mids"); assertTrue(mids > 5)
+        println("frames $frames mids $mids"); assertTrue(mids > 15)
     }
 }
 
