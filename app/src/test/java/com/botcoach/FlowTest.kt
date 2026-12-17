@@ -97,10 +97,52 @@ class FlowTest {
         c.text = listOf("Offer Draw"); c.acts.reset(); idle(); see(p); assertEquals(State.PERSON, c.state)     // no way around the person check
     }
 
-    @Test(timeout = 120000) fun protectedScreen() {
-        see(Pos.START); yes(); see(Pos.START); assertEquals(State.ON, c.state)
-        repeat(4) { c.refused(6) }; assertEquals(State.OFF, c.state); assertTrue(c.note, "blocking screenshots" in c.note)     // no old arrow left up
-        c.acts.start(); idle(); repeat(4) { c.refused(6) }; assertEquals(State.OFF, c.state); assertTrue(c.note, "blocking screenshots" in c.note)
+    private fun block(n: Int = 4) { repeat(n) { c.refused(6) }; idle() }
+    private fun tap(vararg q: String) { for (u in q) { c.acts.square((u[1] - '1') * 8 + (u[0] - 'a')); idle() } }
+    private fun played() = c.track!!.moves.joinToString(" ", transform = ::uci)
+    /** Stands in for Stockfish, which doesn't run on the PC. */
+    private fun says(u: String) { c.known[c.track!!.game()] = Eval(15, listOf(Line(30, null, listOf(u)))) }
+
+    @Test(timeout = 120000) fun tappingMovesIn() {
+        c.text = listOf("Martin"); block(); assertEquals(State.ASK, c.state)                       // asks by itself
+        yes(); assertEquals("a plain yes isn't enough, the color is needed", State.ASK, c.state)
+        c.acts.color(true); idle(); assertEquals(State.ON, c.state)
+        tap("e7"); assertEquals("", played()); assertTrue(c.note, "thinking" in c.note)
+        says("e2e4"); tap("e7", "e5"); assertEquals("e2e4 e7e5", played())                        // Stockfish's move was played, then the reply
+        tap("g1", "f3"); assertEquals("e2e4 e7e5 g1f3", played())                                 // own move
+        tap("b8", "b4"); assertEquals("not a legal move", 3, c.track!!.moves.size)
+        tap("b8", "g8", "f6"); assertEquals("e2e4 e7e5 g1f3 g8f6", played())                       // changed their mind about the piece
+        c.acts.undo(); idle(); assertEquals("e2e4 e7e5 g1f3", played())
+        tap("b8"); c.acts.undo(); idle(); assertEquals("undo drops the picked piece first", "e2e4 e7e5 g1f3", played())
+        says("f3e5"); tap("b8", "c6"); says("f3e5"); tap("e5"); assertEquals("the tapped piece was taken", "e2e4 e7e5 g1f3 b8c6 f3e5", played())
+        tap("c6", "e5"); assertEquals("e2e4 e7e5 g1f3 b8c6 f3e5 c6e5", played())
+    }
+
+    @Test(timeout = 120000) fun tappingAsBlackCastlingAndPromoting() {
+        block(); c.acts.color(false); idle(); assertFalse(c.track!!.whiteBottom)
+        for ((a, b) in "g1f3 g8f6 g2g3 g7g6 f1g2 f8g7 e1g1 e8g8 h2h4 a7a5 h4h5 a5a4 h5g6 a4a3 g6h7 g8h8".split(' ').map { it.take(2) to it.drop(2) }) tap(a, b)
+        assertEquals(16, c.track!!.moves.size); assertEquals(4, c.track!!.now.b[61].toInt() * -1)
+        tap("g3", "g4", "b7", "b6"); tap("h7", "h8"); assertEquals("own king isn't a target", 18, c.track!!.moves.size)
+        c.acts.reset(); idle(); block(); c.acts.color(true); idle()
+        for ((a, b) in "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6".split(' ').map { it.take(2) to it.drop(2) }) tap(a, b)
+        tap("b7", "a8"); assertEquals(8, c.track!!.moves.size)
+        c.acts.promote(2); idle(); assertTrue(played(), played().endsWith("b7a8n"))
+    }
+
+    @Test(timeout = 120000) fun blockedMidGame() {
+        var p = Pos.START; see(p); yes(); see(p)
+        for (u in listOf("e2e4", "e7e5")) { p = p.play(p.find(u)!!); see(p) }
+        block(); assertEquals(State.ON, c.state); assertEquals("e2e4 e7e5", played())              // the game carries on, tapped in
+        tap("g1", "f3"); assertEquals("e2e4 e7e5 g1f3", played())
+    }
+
+    @Test(timeout = 120000) fun blockedAgainstAPerson() {
+        c.text = listOf("Offer Draw"); block(); assertEquals(State.PERSON, c.state)
+        c.acts.start(); idle(); block(); assertEquals(State.PERSON, c.state)
+        c.acts.hand(); idle(); assertEquals(State.PERSON, c.state); c.acts.color(true); idle(); assertEquals(State.PERSON, c.state)
+        c.text = listOf("Martin"); c.acts.start(); idle(); block(); assertEquals(State.ASK, c.state)
+        c.acts.no(); idle(); assertEquals(State.OFF, c.state); block(); assertEquals("asks once a game", State.OFF, c.state)
+        see(Pos.START, n = 4) { blank.copyInto(it) }; block(); assertEquals("a new game, a new question", State.ASK, c.state)
     }
 
     @Test(timeout = 120000) fun neverABoard() {

@@ -1,6 +1,6 @@
 # Bot Coach
 
-Suggests moves and rates yours while you play Chess.com's bots. It only looks at the board and draws on top of it. You make every move.
+Suggests moves and rates yours while you play Chess.com's bots. It watches the board if Chess.com allows it. If not, you tap the moves in. You make every move.
 
 ## Set up (once)
 1. Install BotCoach.apk and open Bot Coach.
@@ -17,6 +17,14 @@ Needs Android 14 or newer and a 64-bit phone.
 4. Tap the floating button to see the move, stop, or share the game as PGN to an app such as Chessis. Drag the button to move it.
 5. With Just Stockfish's move off, the button also shows the top three moves, your accuracy and less help. In the Bot Coach app you can change the amount of help and the marker color, or turn off the bar and the marks. The small board there shows how it will look. Check for update is there too.
 
+## When Chess.com blocks screenshots
+Chess.com blocks screenshots during games on Android to keep them fair, and as of December 2026 that includes bot games. Bot Coach does not get around the block. It asks if it's a bot, then you tap the moves in on a small board that floats over the game:
+1. Answer Yes, I'm White or Yes, I'm Black. Do this at move one.
+2. Play Stockfish's move in Chess.com.
+3. Tap in the bot's reply: its piece, then its square. Bot Coach takes it that you played Stockfish's move. If you played something else, tap that in first.
+
+To castle, tap the king and then the square it lands on. Undo takes back one move. Size changes the board's size. Tap the floating button to hide or show the board, and drag it to move the board. New game starts over and asks again.
+
 ## Bots only
 Chess.com allows outside help against its bots and bans it against people. Bot Coach looks for things only bot games have (the Challenge, Friendly and Assisted choices, the Hint and Undo buttons) and things only games against people have (searching for an opponent, offering a draw). With a person it stays off. A clock is ignored, because bots can have one. It can miss a game against a person, so your answer is what counts.
 
@@ -25,9 +33,7 @@ Tested on drawn boards (900 screens, 5 board styles), not in the real Chess.com 
 
 ## For Claude
 - `Chess.kt` rules and notation, `Vision.kt` board finding, reading and game tracking, `Shapes.kt` naming pieces by outline when joining a game before the piece style is learned, `Engine.kt` Stockfish over UCI and move grades, `Guard.kt` bot or person, `Report.kt` saving and sharing a report, `CoachService.kt` the service.
-- Look: `Theme.kt` colors, buttons and piece shapes, `Overlay.kt` floating button and card, `Board.kt` arrow, bar and marks, `Settings.kt` the app's screen. `LookTest` draws them all into `app/build/look` on the PC.
+- Look: `Theme.kt` colors, buttons and piece shapes, `Overlay.kt` floating button and card, `Board.kt` arrow, bar and marks, `TapBoard.kt` the board for tapping moves in, `Settings.kt` the app's screen. `LookTest` draws them all into `app/build/look` on the PC.
 - Build from this folder with JDK 17: `gradle testReleaseUnitTest assembleRelease`, then copy the APK to `BotCoach.apk`.
 - Stockfish 19 (GPL v3) is `app/src/main/jniLibs/arm64-v8a/libstockfish.so`, unchanged from the official `stockfish-android-arm64-universal` file. Its license is in `assets`. The file is not in this repository (about 100 MB): take it from https://github.com/official-stockfish/Stockfish/releases/tag/sf_19, which also has its source.
 - Releases: https://github.com/aarianselby2000/bot-coach/releases, tag `b<versionCode>` with BotCoach.apk attached. Check for update reads the latest one.
-
-Chess.com blocks screenshots during some games on Android to keep them fair. Bot Coach can't see those games and stays off. It does not try to get around the block.

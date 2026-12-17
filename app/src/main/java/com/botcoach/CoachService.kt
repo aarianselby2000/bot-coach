@@ -76,6 +76,10 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var said = ""                                        // the card's note when you asked for a report
     private var kept: Bitmap? = null                             // the last picture it couldn't read
     private var keptAt = 0L
+    private var hand = false                                     // moves are tapped in: no pictures are taken
+    private var forced = false                                   // you chose that yourself
+    private var pick = -1                                        // the piece you tapped, or -1
+    private var promo: List<Int> = emptyList()                   // a pawn reached the end: the moves to pick from
     private var blind = 0                                        // screenshots Android refused in a row
     private var early: Tracker? = null                           // follows the moves made before you answer
     private var foe: String? = null
@@ -129,6 +133,10 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 return
             }
             idle = 0
+            if (hand && state == State.ON) {                             // only the app's words, in case this turns out to be a person
+                val t = words(win); if (Guard.sign(t) == Sign.PERSON) { because = Guard.why(t) ?: ""; person() }
+                show(false); again(1500); return
+            }
             val area = Rect().also { win.getBoundsInScreen(it) }
             // Only Chess.com's own window, so Bot Coach's arrows are never in the picture.
             takeScreenshotOfWindow(win.id, { h.post(it) }, object : TakeScreenshotCallback {
@@ -148,8 +156,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 }
                 override fun onFailure(code: Int) { 
                     Log.w(TAG, "screenshot failed $code")
-                    refused(code)
-                    again(if (blind < 4) 400 else 1000)
+                    refused(code, win)
+                    again(if (blind < 4 || wantAsk) 400 else 1000)
                 }
             })
         }
@@ -158,16 +166,60 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private fun again(ms: Long) { h.removeCallbacks(tick); h.postDelayed(tick, ms) }
 
     /**
-     * Android wouldn't give a picture. If that's because Chess.com protects this screen, which it does to keep games fair,
-     * Bot Coach stays off: there's no way around it here, on purpose.
+     * Android wouldn't give a picture. Chess.com protects its game screens, to keep games fair. Bot Coach doesn't get around
+     * that: it asks whether it's a bot, and if so you tap the moves in.
      */
-    internal fun refused(code: Int) {
-        if (++blind < 4 || !(wantBegin || wantAsk || state == State.ASK || state == State.ON)) return
-        cant("Android isn't letting me see the screen (error $code).")
-        if (code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) note = "Chess.com is blocking screenshots on this screen, which it does in some games to keep them fair. " +
-            "Bot Coach can't see this game, so it stays off."
+    internal fun refused(code: Int, win: AccessibilityWindowInfo? = null) {
+        blind++
+        if (code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
+            if (blind < (if (wantAsk) 2 else 3)) return
+            when {
+                state == State.ON -> { hand = true; pick = -1; note = "Chess.com stopped letting me see the game. Tap the moves in from here."; show(false) }
+                state == State.ASK -> if (!hand) { hand = true; wantBegin = false; show(false) }
+                wantAsk || (state == State.OFF && !asked) -> byHand(win)
+            }
+        } else if (blind >= 4 && (wantBegin || wantAsk)) { cant("Android isn't letting me see the screen (error $code)."); show(false) }
+    }
+
+    /** Asks about a game that can't be seen, going by the app's own words only. */
+    private fun byHand(win: AccessibilityWindowInfo?) {
+        wantAsk = false; asked = true; foe = null
+        val t = text?.joinToString("\n") ?: words(win)
+        sign = judge(Guard.sign(t), t)
+        if (sign == Sign.PERSON) person() else { state = State.ASK; hand = true; note = ""; failed = false; wantBegin = false }
         show(false)
     }
+
+    /** You said it's a bot and which colour you are. */
+    private fun startByHand(white: Boolean) {
+        if (state != State.ASK || !hand) return
+        track = Tracker(white, 128f, Pos.START, emptyList(), looks)
+        state = State.ON; note = ""; failed = false; pick = -1; promo = emptyList(); early = null
+        grades.clear(); better.clear(); engine.newGame(); ponder(); show(false)
+    }
+
+    private fun best(t: Tracker): Int? = if (!t.yourTurn) null else engine.known[t.game()]?.let { t.order(it.lines).firstOrNull() }?.pv?.firstOrNull()?.let { t.now.find(it) }
+
+    /** A tap on the small board: a piece, then where it goes. Tapping the bot's piece on your turn means you played Stockfish's move. */
+    private fun square(q: Int) {
+        val t = track ?: return; if (!hand || state != State.ON || t.now.over) return
+        val p = t.now; val was = pick; val side = p.occ[q].toInt() * (if (p.white) 1 else -1)
+        promo = emptyList(); note = ""
+        if (was >= 0) {
+            val ms = p.legal.filter { it.from == was && it.to == q }
+            if (ms.size == 1) { enter(t, ms[0]); return }
+            if (ms.size > 1) { promo = ms; show(false); return }
+        }
+        pick = if (side > 0 && q != was) q else -1
+        if (was < 0 && side < 0 && t.yourTurn) {
+            val m = if (help == Help.ARROW) best(t) else null
+            if (m != null) { enter(t, m); if (t.now.occ[q].toInt() * (if (t.now.white) 1 else -1) > 0) pick = q }
+            else note = if (help == Help.ARROW) "Stockfish is still thinking. Wait a moment, or tap in your own move." else "It's your turn. Tap in your own move first."
+        }
+        show(false)
+    }
+
+    private fun enter(t: Tracker, m: Int) { t.play(m); pick = -1; promo = emptyList(); note = ""; ponder(); show(false) }
 
     internal fun look(b: Bitmap, area: Rect, win: AccessibilityWindowInfo?) {
         if (buf.size != b.width * b.height) buf = IntArray(b.width * b.height)
@@ -182,7 +234,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 // Left the board before the game got going: the next one could be anyone, so ask again.
                 if (state == State.ON && (track?.moves?.size ?: 0) <= 1) { stop(); track = null; asked = false }
                 val yes = wantBegin
-                if (state == State.PERSON || state == State.ASK) { state = State.OFF; asked = false; wantBegin = false }
+                if (state == State.OFF) asked = false
+                if (state == State.PERSON || (state == State.ASK && !forced)) { hand = false;  state = State.OFF; asked = false; wantBegin = false }
                 note = ""; failed = false
                 if (yes) { keep(b); cant("The board went out of sight.") }
             }
@@ -244,7 +297,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         val above = read(b, y0, r.y.toInt())
         foe = Guard.name(above)
         val t = (listOf(words(win)) + above + read(b, (r.y + r.size).toInt(), b.height)).joinToString("\n")
-        val here = Guard.sign(t)
+        return judge(Guard.sign(t), t)
+    }
+
+    /** The words on screen now, plus what was seen in the last 20 seconds. */
+    private fun judge(here: Sign, t: String): Sign {
         if (here == Sign.PERSON) because = Guard.why(t) ?: ""
         val now = System.currentTimeMillis()
         return when {
@@ -267,6 +324,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         return out.toString()
     }
 
+    internal val known get() = engine.known                      // for tests
     internal var text: List<String>? = null                      // stands in for the text reader in tests
 
     /** Reads the text in part of the picture. Empty if there is none or the reader isn't ready. */
@@ -320,7 +378,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         return null
     }
 
-    private fun stop() { wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0 }
+    private fun stop() { wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0; hand = false; forced = false; pick = -1; promo = emptyList() }
 
     private fun follow(g: Img, r: Board, s: Array<Seen>) {
         val t = track ?: return
@@ -399,7 +457,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         val t = track; val area = onScreen
         val v = when (state) {
             State.OFF, State.PERSON -> Shown(state, note, failed = failed, busy = wantAsk)
-            State.ASK -> Shown(state, foe = foe, sign = sign, busy = wantBegin)
+            State.ASK -> Shown(state, foe = foe, sign = sign, busy = wantBegin, byHand = hand)
             State.ON -> if (t == null) return else coaching(t, if (board) area else null)
         }
         main.post { draw(v) }
@@ -409,7 +467,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         val lines = engine.known[t.game()]?.let { t.order(it.lines) } ?: emptyList(); val top = lines.firstOrNull(); val white = t.now.white; val low = t.whiteBottom
         fun ahead(l: Line) = (Score.win(l) >= 50) == white
         val i = lastYours(t); val g = if (simple) null else grades[i]?.first
-        val m = if (t.yourTurn && help != Help.RATE) top?.pv?.firstOrNull()?.let { t.now.find(it) } else null
+        val m = if (help != Help.RATE) best(t) else null
         val win = top?.let { val w = Score.win(it); (if (white) w else 100 - w).toFloat() / 100 }
         val score = if (top == null || t.now.over) "" else Score.text(top, !white)        // from White's side, like Chess.com
         return Shown(
@@ -422,6 +480,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             last = if (g != null) t.pos[i].san(t.moves[i]) else null, grade = g, better = if (g != null && g > Grade.GOOD) better[i] else null,
             simple = simple, accuracy = if (simple || grades.isEmpty()) null else grades.values.map { Score.accuracy(it.second) }.average().toInt(),
             counts = grades.values.groupingBy { it.first }.eachCount(), help = help,
+            hand = if (!hand) null else Hand(t.now.b, low, m?.from, if (help == Help.ARROW) m?.to else null, t.moves.lastOrNull(), pick,
+                if (pick < 0) emptyList() else t.now.legal.filter { it.from == pick }.map { it.to }, promo.isNotEmpty(), t.moves.isNotEmpty(), prefs.mini, Prefs.ARROWS[prefs.arrow]),
             marks = area?.let { r ->
                 Marks(r, m?.let { Vision.screen(it.from, low) }, if (help == Help.ARROW) m?.let { Vision.screen(it.to, low) } else null,
                     if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar && !simple) win else null, score, Prefs.ARROWS[prefs.arrow])
@@ -435,6 +495,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var box: ComposeView? = null
     private val ui = Ui()
     private var drawn: State? = null
+    private var board = false                                    // the tap-in board is up
     private val at by lazy {
         params(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { x = prefs.p.getInt("x", dp(8)); y = prefs.p.getInt("y", dp(40)) }
     }
@@ -454,6 +515,15 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             stop = { ui.open = false; h.post { stop(); asked = true; note = "Stopped. Tap below to carry on."; show(true) } },
             share = { ui.open = false; h.post { track?.let { t -> share(pgn(t)) } } },
             help = { v -> h.post { prefs.help = v } },
+            hand = { h.post { stop(); track = null; byHand(null); forced = hand } },
+            color = { w -> h.post { startByHand(w) } },
+            square = { q -> h.post { square(q) } },
+            promote = { k -> h.post { track?.let { t -> promo.firstOrNull { it.promo == k }?.let { enter(t, it) } } } },
+            undo = { h.post { if (hand) track?.let { t ->
+                if (pick < 0 && promo.isEmpty()) { t.undo(); grades.keys.removeAll { it >= t.moves.size }; ponder() }
+                pick = -1; promo = emptyList(); note = ""; show(false)
+            } } },
+            size = { h.post { prefs.mini = (prefs.mini + 1) % 3; show(false) } },
             report = { h.post {
                 said = note; wantReport = true; note = "Making the report\u2026"; show(rect != null); again(0)
                 h.postDelayed({ if (wantReport) report(null) }, 4000)          // no new picture came: send what there is
@@ -485,6 +555,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         if (layer == null) layer = BoardView(this).also { wm.addView(it, params(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)) }
         if (v.state == State.ASK && drawn != State.ASK) ui.open = true          // the question opens by itself
         if (v.state != State.ASK && v.state != drawn && drawn != null) ui.open = v.state == State.OFF && (v.failed || v.busy)   // say why it went off
+        if (v.hand != null && !board) ui.open = true
+        board = v.hand != null
         drawn = v.state; ui.shown = v; layer?.marks = v.marks
         if (box == null) box = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@CoachService); setViewTreeSavedStateRegistryOwner(this@CoachService)

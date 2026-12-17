@@ -264,6 +264,10 @@ class Tracker(val whiteBottom: Boolean, val split: Float, first: Pos, plies: Lis
     init { plies.forEach(::push) }
     private fun push(m: Int) { pos += now.play(m); moves += m }
 
+    /** For moves tapped in by hand. */
+    fun play(m: Int) = push(m)
+    fun undo() { if (moves.isNotEmpty()) { pos.removeAt(pos.size - 1); moves.removeAt(moves.size - 1) } }
+
     /** The whole game up to position [i], the way Stockfish takes it. With the moves it can see a draw by repetition coming. */
     fun game(i: Int = moves.size) = (if (pos[0].fen() == Pos.START.fen()) "position startpos" else "position fen ${pos[0].fen()}") +
         (if (i > 0) " moves " + moves.take(i).joinToString(" ", transform = ::uci) else "")

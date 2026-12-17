@@ -50,6 +50,7 @@ class Shown(
     val score: String = "", val whiteAhead: Boolean = true, val yours: Boolean = false, val move: String? = null, val piece: Int = 0, val result: String? = null,
     val options: List<Option> = emptyList(), val last: String? = null, val grade: Grade? = null, val better: String? = null,
     val accuracy: Int? = null, val counts: Map<Grade, Int> = emptyMap(), val help: Help = Help.ARROW, val marks: Marks? = null, val failed: Boolean = false, val simple: Boolean = false, val busy: Boolean = false,
+    val hand: Hand? = null, val byHand: Boolean = false,          // moves are tapped in, because Bot Coach can't see the game
 )
 
 class Ui { var shown by mutableStateOf(Shown(State.OFF)); var open by mutableStateOf(false) }
@@ -57,16 +58,17 @@ class Ui { var shown by mutableStateOf(Shown(State.OFF)); var open by mutableSta
 class Acts(
     val tap: () -> Unit = {}, val drag: (Float, Float) -> Unit = { _, _ -> }, val yes: () -> Unit = {}, val no: () -> Unit = {},
     val start: () -> Unit = {}, val stop: () -> Unit = {}, val reset: () -> Unit = {}, val share: () -> Unit = {}, val help: (Help) -> Unit = {}, val report: () -> Unit = {},
+    val hand: () -> Unit = {}, val color: (Boolean) -> Unit = {}, val square: (Int) -> Unit = {}, val promote: (Int) -> Unit = {}, val undo: () -> Unit = {}, val size: () -> Unit = {},
 )
 
 @Composable
 fun Overlay(ui: Ui, a: Acts) = Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Pill(ui.shown, a)
     if (ui.open) Column(
-        Modifier.width(304.dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
+        Modifier.width((ui.shown.hand?.let { Hand.WIDTHS[it.size] + 28 } ?: 304).dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        when (ui.shown.state) { State.ASK -> Ask(ui.shown, a); State.ON -> Coaching(ui.shown, a); else -> Off(ui.shown, a) }
+        when (ui.shown.state) { State.ASK -> Ask(ui.shown, a); State.ON -> ui.shown.hand?.let { TapCard(ui.shown, it, a) } ?: Coaching(ui.shown, a); else -> Off(ui.shown, a) }
     }
 }
 
@@ -104,7 +106,7 @@ private fun Pill(s: Shown, a: Acts) {
 @Composable private fun Say(t: String, c: Color = Color.White) = Text(t, color = c, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
 
 @Composable
-private fun Spinner(side: Dp) {
+internal fun Spinner(side: Dp) {
     val turn by rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
     Canvas(Modifier.size(side)) {
         val w = 2.5.dp.toPx(); val box = Size(size.width - w, size.height - w)
@@ -126,7 +128,13 @@ private fun Ask(s: Shown, a: Acts) {
         GradeBadge(if (bot) Grade.GOOD else Grade.INACCURACY, 24.dp)
         Note(if (bot) "This looks like a bot game." else "I can't tell from the screen, so check before you answer.")
     }
-    LipButton(if (s.busy) "Reading the board\u2026" else "Yes, it's a bot", Modifier.fillMaxWidth(), big = true, enabled = !s.busy, onClick = a.yes)
+    if (s.byHand) {
+        Note("Chess.com doesn't let me see this game, so you'll tap the moves in on a small board.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LipButton("Yes, I'm White", Modifier.weight(1f)) { a.color(true) }
+            LipButton("Yes, I'm Black", Modifier.weight(1f)) { a.color(false) }
+        }
+    } else LipButton(if (s.busy) "Reading the board\u2026" else "Yes, it's a bot", Modifier.fillMaxWidth(), big = true, enabled = !s.busy, onClick = a.yes)
     LipButton("No, it's a person", Modifier.fillMaxWidth(), main = false, onClick = a.no)
     Text("Help against a person is cheating and can get your account closed.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 16.sp)
 }
@@ -139,6 +147,7 @@ private fun Off(s: Shown, a: Acts) {
         if (s.busy) "Looking for the board\u2026" else if (s.state == State.PERSON) "Check again" else if (s.failed) "Try again" else "I'm playing a bot",
         Modifier.fillMaxWidth(), main = s.state == State.OFF, enabled = !s.busy, onClick = a.start,
     )
+    if (s.failed && s.state == State.OFF) LipButton("Tap the moves in instead", Modifier.fillMaxWidth(), main = false, onClick = a.hand)
     ResetRow(a)
     Text("Reset forgets this game and starts over. A report saves a picture of this Chess.com screen and how Bot Coach read it.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 16.sp)
 }

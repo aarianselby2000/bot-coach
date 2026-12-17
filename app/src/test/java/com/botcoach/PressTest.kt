@@ -25,6 +25,7 @@ import java.time.Duration
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
 class PressTest {
     private var yes = 0
+    private val squares = mutableListOf<String>()
     private val ui = Ui().apply { shown = Shown(State.ASK); open = true }
     private lateinit var v: View
     private val main get() = shadowOf(Looper.getMainLooper())
@@ -32,7 +33,7 @@ class PressTest {
     private fun setup() {
         ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        val acts = Acts(yes = { yes++ })
+        val acts = Acts(yes = { yes++ }, square = { squares += sq(it) })
         a.setContent { Box(Modifier0) { Overlay(ui, acts) } }
         v = a.window.decorView
         run(100)
@@ -41,7 +42,7 @@ class PressTest {
     }
     private val Modifier0 = androidx.compose.ui.Modifier.fillMaxSize()
 
-    private fun run(ms: Long) { var t = 0L; while (t < ms) { main.idleFor(Duration.ofMillis(16)); t += 16; if (t % 480 == 0L) ui.shown = Shown(ui.shown.state, busy = ui.shown.busy) } }
+    private fun run(ms: Long) { var t = 0L; while (t < ms) { main.idleFor(Duration.ofMillis(16)); t += 16; if (t % 480 == 0L) ui.shown = ui.shown.let { Shown(it.state, score = it.score, busy = it.busy, hand = it.hand) } } }
 
     private var down = 0L
     private fun touch(action: Int, x: Float, y: Float) {
@@ -60,4 +61,16 @@ class PressTest {
     @Test(timeout = 60000) fun aTapIsEnough() { setup(); press(96); assertEquals(1, yes) }
     @Test(timeout = 60000) fun aLongPressWorksToo() { setup(); press(1500); assertEquals(1, yes) }
     @Test(timeout = 60000) fun oneTapWhileReading() { ui.shown = Shown(State.ASK, busy = true); setup(); press(96); assertEquals(0, yes) }
+
+    /** Every square of the small board takes a tap, in every size, seen from either side. */
+    @Test(timeout = 240000) fun squaresTakeTaps() {
+        for (size in 0..2) for (white in listOf(true, false)) {
+            ui.shown = Shown(State.ON, score = "+0.4", hand = Hand(Pos.START.b, white, 12, 28, size = size)); squares.clear(); setup()
+            val cell = Hand.WIDTHS[size] * 2 / 8f                          // 2 pixels per dp here
+            // The board starts under the floating button (4 + 39 + 6), the card's edge (14), a 21 to 23 dp title and a gap (12).
+            for (i in 0..63 step 7) { val x = 2 * 18 + ((i and 7) + 0.5f) * cell; val y = 2 * 97 + ((i shr 3) + 0.5f) * cell
+                touch(MotionEvent.ACTION_DOWN, x, y); run(48); touch(MotionEvent.ACTION_UP, x, y); run(48) }
+            assertEquals("size $size white $white", (0..63 step 7).map { sq(Vision.screen(it, white)) }, squares)
+        }
+    }
 }

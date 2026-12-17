@@ -64,6 +64,12 @@ class LookTest {
         game("simple", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, options = opts.take(1), simple = true), "f3", "g5", null, null, null, true)
         game("ask_bot", Shown(State.ASK, foe = "Martin", sign = Sign.BOT), null, null, null, null, null, true)
         game("ask_unknown", Shown(State.ASK), null, null, null, null, null, true)
+        fun hand(yours: Boolean, size: Int, from: Int?, to: Int?, pick: Int, promote: Boolean = false, white: Boolean = true) = Hand(p.b, white, from, to, mv(57, 42), pick,
+            if (pick < 0) emptyList() else Pos(p.b, yours == white, 15, -1).legal.filter { it.from == pick }.map { it.to }, promote, true, size)
+        game("tap_yours", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1)), null, null, null, null, null, true)
+        game("tap_bot", Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 1, null, null, 45)), null, null, null, null, null, true)
+        game("tap_small", Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 0, null, null, -1, true, false)), null, null, null, null, null, true)
+        game("ask_hand", Shown(State.ASK, byHand = true), null, null, null, null, null, true)
         game("failed", Shown(State.OFF, "I couldn't read the pieces on this board. Tap below to try again, or send a report so it can be fixed.", failed = true), null, null, null, null, null, true)
         game("person", Shown(State.PERSON, "The screen says \"offer draw\", which only games against people have, so Bot Coach stays off. If this really is a bot, wait 20 seconds and tap Check again, or send a report so it can be fixed."), null, null, null, null, null, true)
         game("off", Shown(State.OFF), null, null, null, null, null, true)
