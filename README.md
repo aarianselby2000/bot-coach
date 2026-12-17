@@ -22,7 +22,7 @@ Chess.com blocks screenshots and screen recording during games on Android to kee
 1. Answer Yes, I'm White or Yes, I'm Black. Do this at move one.
 2. The first time, line up the board: drag and pinch the grid until its squares sit on Chess.com's, then tap Done. Full width snaps it to the screen's width. Bot Coach remembers it, so you only do this again if the layout changes (an app update, a new display size, or turning the phone sideways).
 3. Your turn: Stockfish's arrow is drawn on Chess.com's board. Play that move in Chess.com as usual; the arrow lets your taps through.
-4. Bot's turn: tap the floating button, then the two squares of the bot's move, in either order (Chess.com lights them up). To castle, tap the king and where it lands, or the king and its rook. The arrow comes back for your next move.
+4. Bot's turn: tap the floating button, then the two squares of the bot's move, in either order (Chess.com lights them up). While you tap, see-through pieces show where Bot Coach thinks every piece is: they sit on the real pieces, except the bot's moved piece, which is still shown where it started. Any other mismatch means it lost track, so use Undo. To castle, tap the king and where it lands, or the king and its rook. The arrow comes back for your next move.
 
 Hold the floating button for the card: I played another (tap your own move in first, then the bot's), Undo, Line up board, Small board, New game and Share. A pawn reaching the end opens the card to pick the piece. Tapping the floating button a second time stops taking taps.
 

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 class Real(
     val board: RectF, val catching: Boolean, val own: Boolean,   // catching: your next taps are a move; own: the first one is yours
     val first: Int? = null, val whiteBottom: Boolean = true,     // the square tapped first, as a screen square (0 = top-left)
+    val ghost: ByteArray? = null,                                // where Bot Coach thinks the pieces are, drawn see-through while catching
 )
 
 /** Where Chess.com's board is on the screen, saved with the screen size it was lined up on. */
@@ -101,7 +102,7 @@ fun LineUp(start: RectF, full: Float, done: (RectF) -> Unit, cancel: () -> Unit)
     }
 }
 
-/** Over Chess.com's board while you tap a move in: a blue frame, and the first square you tapped. */
+/** Over Chess.com's board while you tap a move in: a blue frame, see-through pieces where Bot Coach thinks they are, and the first square you tapped. */
 @Composable
 fun Catcher(r: Real?, tap: (Int) -> Unit) = Canvas(Modifier.fillMaxSize().pointerInput(r?.whiteBottom) {
     detectTapGestures { p ->
@@ -110,6 +111,15 @@ fun Catcher(r: Real?, tap: (Int) -> Unit) = Canvas(Modifier.fillMaxSize().pointe
     }
 }) {
     val q = size.width / 8; val blue = Color(0xFF4FA3F7)
+    r?.ghost?.let { g ->
+        for (i in 0..63) {
+            val t = g[Vision.screen(i, r.whiteBottom)].toInt(); if (t == 0) continue
+            with(Pieces) {
+                piece(kotlin.math.abs(t), Offset((i and 7) * q + q * 0.16f, (i shr 3) * q + q * 0.16f), q * 0.68f,
+                    Color(if (t > 0) 0x55E6FAFF else 0x55102A3A), Color(0xE65FD3FF))
+            }
+        }
+    }
     r?.first?.let { f -> drawRect(Color(0x664FA3F7), Offset((f and 7) * q, (f shr 3) * q), Size(q, q)); drawRect(blue, Offset((f and 7) * q, (f shr 3) * q), Size(q, q), style = Stroke(3.dp.toPx())) }
     drawRect(blue, Offset.Zero, size, style = Stroke(4.dp.toPx()))
 }

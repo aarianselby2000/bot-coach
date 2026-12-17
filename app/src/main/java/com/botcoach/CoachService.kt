@@ -526,7 +526,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             counts = grades.values.groupingBy { it.first }.eachCount(), help = help,
             hand = if (!hand) null else Hand(t.now.b, low, m?.from, if (help == Help.ARROW) m?.to else null, t.moves.lastOrNull(), pick,
                 if (pick < 0) emptyList() else t.now.legal.filter { it.from == pick }.map { it.to }, promo.isNotEmpty(), t.moves.isNotEmpty(), prefs.mini, Prefs.ARROWS[prefs.arrow]),
-            real = if (!hand || !real) null else spot()?.let { sp -> Real(sp, catching, own, if (first >= 0) Vision.screen(first, low) else null, low) },
+            real = if (!hand || !real) null else spot()?.let { sp -> Real(sp, catching, own, if (first >= 0) Vision.screen(first, low) else null, low, if (catching) t.now.b.copyOf() else null) },
             marks = (if (hand && real && !catching && !lining) spot() else area)?.let { r ->
                 Marks(r, m?.let { Vision.screen(it.from, low) }, if (help == Help.ARROW) m?.let { Vision.screen(it.to, low) } else null,
                     if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar && !simple) win else null, score, Prefs.ARROWS[prefs.arrow])
