@@ -49,14 +49,14 @@ class Shown(
     val state: State, val note: String = "", val foe: String? = null, val sign: Sign = Sign.NONE,
     val score: String = "", val whiteAhead: Boolean = true, val yours: Boolean = false, val move: String? = null, val piece: Int = 0, val result: String? = null,
     val options: List<Option> = emptyList(), val last: String? = null, val grade: Grade? = null, val better: String? = null,
-    val accuracy: Int? = null, val counts: Map<Grade, Int> = emptyMap(), val help: Help = Help.ARROW, val marks: Marks? = null,
+    val accuracy: Int? = null, val counts: Map<Grade, Int> = emptyMap(), val help: Help = Help.ARROW, val marks: Marks? = null, val failed: Boolean = false,
 )
 
 class Ui { var shown by mutableStateOf(Shown(State.OFF)); var open by mutableStateOf(false) }
 
 class Acts(
     val tap: () -> Unit = {}, val drag: (Float, Float) -> Unit = { _, _ -> }, val yes: () -> Unit = {}, val no: () -> Unit = {},
-    val start: () -> Unit = {}, val stop: () -> Unit = {}, val share: () -> Unit = {}, val help: (Help) -> Unit = {},
+    val start: () -> Unit = {}, val stop: () -> Unit = {}, val share: () -> Unit = {}, val help: (Help) -> Unit = {}, val report: () -> Unit = {},
 )
 
 @Composable
@@ -126,7 +126,7 @@ private fun Ask(s: Shown, a: Acts) {
         GradeBadge(if (bot) Grade.GOOD else Grade.INACCURACY, 24.dp)
         Note(if (bot) "This looks like a bot game." else "I can't tell from the screen, so check before you answer.")
     }
-    LipButton(if (bot) "Yes, it's a bot" else "Hold: yes, it's a bot", Modifier.fillMaxWidth(), big = true, hold = !bot, onClick = a.yes)
+    LipButton(if (bot) "Yes, it's a bot" else "Hold: yes, it's a bot", Modifier.fillMaxWidth(), big = true, hold = !bot, done = "Reading the board\u2026", onClick = a.yes)
     LipButton("No, it's a person", Modifier.fillMaxWidth(), main = false, onClick = a.no)
     Text("Help against a person is cheating and can get your account closed.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 16.sp)
 }
@@ -136,6 +136,8 @@ private fun Off(s: Shown, a: Acts) {
     Head(if (s.state == State.PERSON) "This looks like a person" else "Bot Coach is off")
     Note(s.note.ifEmpty { "Start a bot game and I'll ask. Already in one? Tap below." })
     LipButton(if (s.state == State.PERSON) "Check again" else "I'm playing a bot", Modifier.fillMaxWidth(), main = s.state == State.OFF, onClick = a.start)
+    LipButton("Send a report", Modifier.fillMaxWidth(), main = false, onClick = a.report)
+    Text("Shares a picture of this Chess.com screen and how Bot Coach read it.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 16.sp)
 }
 
 @Composable

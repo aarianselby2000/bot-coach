@@ -5,6 +5,9 @@ import org.junit.Test
 import java.nio.ByteBuffer
 import kotlin.random.Random
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@org.robolectric.annotation.Config(sdk = [34])
 class CoachTest {
     private fun perft(p: Pos, d: Int): Long = if (d == 0) 1 else if (d == 1) p.legal.size.toLong() else p.legal.sumOf { perft(p.play(it), d - 1) }
 
@@ -25,9 +28,10 @@ class CoachTest {
         assertEquals("r1bq1b1r/ppp3pp/4k3/3np3/1nB5/2N2Q2/PPPP1PPP/R1B2RK1 b - - 7 9".split(' ')[0], p.fen().split(' ')[0])
     }
 
-    private val sp: IntArray by lazy {
-        val b = ByteBuffer.wrap(javaClass.getResourceAsStream("/sprites.bin")!!.readBytes()); IntArray(b.remaining() / 4) { b.int }
-    }
+    private fun load(f: String) = ByteBuffer.wrap(javaClass.getResourceAsStream(f)!!.readBytes()).let { b -> IntArray(b.remaining() / 4) { b.int } }
+    private val sets by lazy { listOf(load("/sprites.bin"), load("/sprites2.bin")) }          // two piece styles
+    private var use = 1
+    private val sp get() = sets[use - 1]
 
     private class Theme(val light: Int, val dark: Int, val mark: Int, val noise: Int = 0)
     private val themes = listOf(Theme(0xEBECD0, 0x739552, 0xF5F682), Theme(0xF0D9B5, 0xB58863, 0xCDD26A), Theme(0xEAE9D2, 0x4B7399, 0x73BBD8), Theme(0xDCDCDC, 0xABABAB, 0x99CCDD), Theme(0xE8C9A0, 0xA5713F, 0xE0D060, 9))
@@ -37,7 +41,7 @@ class CoachTest {
 
     /** A phone-like screen with the board on it: highlights, coordinates, move dots, and other stuff around it. */
     private fun draw(p: Pos, wb: Boolean, t: Theme, top: Int = 620, last: Int? = null, dots: List<Int> = emptyList()): Img {
-        val W = 1080; val H = 2316; val S = 135; val r = Random(5)
+        val sp = sp; val W = 1080; val H = 2316; val S = 135; val r = Random(5)
         val px = IntArray(W * H) { i -> val y = i / W; if (y < 300) 0x262421 else if (y > 1900 && (i % W / 180) % 2 == 0) 0x3C3A37 else 0x302E2B }
         for (i in 0..63) {
             val c = i and 7; val rr = i shr 3; val sq = Vision.screen(i, wb)
@@ -66,6 +70,38 @@ class CoachTest {
         assertNull(Vision.find(Img(1080, 2316, IntArray(1080 * 2316) { 0x302E2B })))
         val r = Random(1)
         assertNull(Vision.find(Img(1080, 2316, IntArray(1080 * 2316) { r.nextInt(0x1000000) })))
+    }
+
+    @Test fun joinsWithoutLearning() {
+        val a = outlines(1, ""); val b = outlines(2, "")
+        assertTrue("$a $b", a > 0.9f && b > 0.9f)
+    }
+
+    private fun outlines(set: Int, what: String): Float {
+        use = set; val rnd = Random(7); var right = 0; var all = 0; var clean = 0; var games = 0; val wrong = sortedMapOf<String, Int>()
+        for (g in 0 until 60) {
+            val t = themes[g % themes.size]; val wb = g % 2 == 0; var p = Pos.START
+            for (k in 0 until 6 + g) { if (p.over) break; p = p.play(p.legal.random(rnd)) }
+            if (p.over || p.white != wb) continue
+            val img = draw(p, wb, t, last = null); val r = Vision.find(img)!!
+            val m = Start.midGame(Vision.read(img, r), Looks(), wb, img, r); games++
+            if (m == null || !m.b.contentEquals(p.b)) println("MISS set $set theme ${g % themes.size} pieces ${p.b.count { it.toInt() != 0 }} ${m?.fen()} was ${p.fen()}")
+            if (m == null) continue
+            var bad = 0
+            for (i in 0..63) if (p.b[i].toInt() != 0) { all++; if (p.b[i] == m.b[i]) right++ else { bad++; wrong.merge("${p.b[i]}>${m.b[i]}", 1, Int::plus) } }
+            if (bad == 0) clean++
+        }
+        println("OUTLINE $what set $set pieces $right/$all, perfect boards $clean/$games, mistakes $wrong"); use = 1
+        return clean / games.toFloat()
+    }
+
+    @Test fun joinsOnTheBotsTurn() {
+        val t = themes[0]; val p = Pos.parse("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 1"); val img = draw(p, true, t); val r = Vision.find(img)!!
+        val s = Vision.read(img, r); val m = Start.midGame(s, Looks(), true, img, r)!!
+        assertArrayEquals(p.b, m.b)
+        val tr = Tracker(true, Vision.split(s)!!, m, emptyList(), Looks()); val n = p.play(p.find("g8f6")!!)
+        val s2 = Vision.read(draw(n, true, t), r)
+        assertEquals(Change.MOVED, tr.update(s2)); assertEquals(n.fen().split(" ").take(3), tr.now.fen().split(" ").take(3))
     }
 
     @Test fun followsGames() {

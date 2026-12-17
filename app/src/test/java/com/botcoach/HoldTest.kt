@@ -1,0 +1,64 @@
+package com.botcoach
+
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.View.MeasureSpec
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
+
+/** Presses the question's buttons with real touch events, while new pictures keep arriving like they do on the phone. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
+class HoldTest {
+    private var yes = 0
+    private val ui = Ui().apply { shown = Shown(State.ASK); open = true }
+    private lateinit var v: View
+    private val main get() = shadowOf(Looper.getMainLooper())
+
+    private fun setup() {
+        ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val acts = Acts(yes = { yes++ })
+        a.setContent { Box(Modifier0) { Overlay(ui, acts) } }
+        v = a.window.decorView
+        run(100)
+        v.measure(MeasureSpec.makeMeasureSpec(824, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(1830, MeasureSpec.EXACTLY)); v.layout(0, 0, 824, 1830)
+        run(100)
+    }
+    private val Modifier0 = androidx.compose.ui.Modifier.fillMaxSize()
+
+    private fun run(ms: Long) { var t = 0L; while (t < ms) { main.idleFor(Duration.ofMillis(16)); t += 16; if (t % 480 == 0L) ui.shown = Shown(ui.shown.state, sign = ui.shown.sign) } }
+
+    private var down = 0L
+    private fun touch(action: Int, x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis(); if (action == MotionEvent.ACTION_DOWN) down = now
+        val e = MotionEvent.obtain(down, now, action, x, y, 0); v.dispatchTouchEvent(e); e.recycle()
+    }
+
+    private fun press(ms: Long, jitter: Float = 0f) {
+        val x = 270f; val y = 385f                          // the yes button, from the picture of this card
+        touch(MotionEvent.ACTION_DOWN, x, y)
+        var t = 0L
+        while (t < ms) { run(48); t += 48; if (jitter > 0) touch(MotionEvent.ACTION_MOVE, x + if (t % 96 == 0L) jitter else -jitter, y) }
+        touch(MotionEvent.ACTION_UP, x, y); run(300)
+    }
+
+    @Test(timeout = 60000) fun holdWorks() { setup(); press(1500); assertEquals(1, yes) }
+    @Test(timeout = 60000) fun holdWorksWithAMovingFinger() { setup(); press(1500, 12f); assertEquals(1, yes) }
+    @Test(timeout = 60000) fun aTapIsNotAHold() { setup(); press(96); assertEquals(0, yes) }
+    @Test(timeout = 60000) fun aTapIsEnoughForAKnownBot() { ui.shown = Shown(State.ASK, sign = Sign.BOT); setup(); press(96); assertEquals(1, yes) }
+}

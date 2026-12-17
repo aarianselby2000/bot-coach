@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Sits next to Chess.com without standing out: warm charcoal, one green, chunky buttons with a lip. */
@@ -82,7 +83,7 @@ object Pieces {
             p("M46 7H54V13H61V21H54V29C59 29 62 32 62.500 36C75 30 87 38 85 50C83 60 75 63 73 68L75 75V85H25V75L27 68C25 63 17 60 15 50C13 38 25 30 37.500 36C38 32 41 29 46 29V21H39V13H46Z"),
         )
     }
-    private val TIPS = listOf(Offset(50f, 12f), Offset(71f, 20f), Offset(86f, 32f), Offset(29f, 20f), Offset(14f, 32f))
+    val TIPS = listOf(Offset(50f, 12f), Offset(71f, 20f), Offset(86f, 32f), Offset(29f, 20f), Offset(14f, 32f))
 
     fun DrawScope.piece(type: Int, at: Offset, side: Float, fill: Color, line: Color? = null) = translate(at.x, at.y) {
         scale(side / 100f, side / 100f, Offset.Zero) {
@@ -125,31 +126,32 @@ fun GradeBadge(g: Grade, side: Dp) = Canvas(Modifier.size(side)) {
 
 /** A button with a lip it sinks onto. With [hold] it must be held while it fills, so a yes is never a slip. */
 @Composable
-fun LipButton(text: String, modifier: Modifier = Modifier, main: Boolean = true, big: Boolean = false, enabled: Boolean = true, hold: Boolean = false, onClick: () -> Unit) {
+fun LipButton(text: String, modifier: Modifier = Modifier, main: Boolean = true, big: Boolean = false, enabled: Boolean = true, hold: Boolean = false, done: String = text, onClick: () -> Unit) {
     val face = if (!enabled) Tone.Raised else if (main) Tone.Green else Color(0xFF45423E)
     val lipC = if (!enabled) Tone.Raised else if (main) Tone.GreenLip else Color(0xFF1B1A18)
     val lip = 4.dp; val h = if (big) 54.dp else 44.dp; val shape = RoundedCornerShape(10.dp)
     val src = remember { MutableInteractionSource() }
     val tapped by src.collectIsPressedAsState()
     var held by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }        // shows at once that the press counted
     val fill = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val act = if (hold && enabled) Modifier.pointerInput(Unit) {
         detectTapGestures(onPress = {
             held = true
-            val run = scope.launch { fill.animateTo(1f, tween(900, easing = LinearEasing)); onClick() }
+            val run = scope.launch { fill.animateTo(1f, tween(800, easing = LinearEasing)); sent = true; onClick(); delay(2500); sent = false; fill.snapTo(0f) }
             tryAwaitRelease()
             held = false
-            if (fill.value < 1f) { run.cancel(); scope.launch { fill.animateTo(0f, tween(150)) } }
+            if (!sent) { run.cancel(); scope.launch { fill.animateTo(0f, tween(150)) } }
         })
-    } else Modifier.clickable(src, null, enabled = enabled, onClick = onClick)
+    } else Modifier.clickable(src, null, enabled = enabled, onClick = { sent = done != text; onClick() })
     Box(modifier.height(h).background(lipC, shape).then(act)) {
         Box(
             Modifier.fillMaxWidth().height(h - lip).offset(y = if (tapped || held) lip - 1.dp else 0.dp).clip(shape).background(face),
             contentAlignment = Alignment.Center,
         ) {
             if (hold) Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(fill.value).height(h - lip).background(Color(0x55FFFFFF)))
-            Text(text, color = if (enabled) Color.White else Tone.Faint, fontSize = if (big) 18.sp else 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (sent) done else text, color = if (enabled) Color.White else Tone.Faint, fontSize = if (big) 18.sp else 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }

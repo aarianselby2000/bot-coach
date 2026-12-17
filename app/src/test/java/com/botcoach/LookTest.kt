@@ -63,6 +63,7 @@ class LookTest {
         game("card", on, "c4", "f7", null, null, 0.56f, true)
         game("ask_bot", Shown(State.ASK, foe = "Martin", sign = Sign.BOT), null, null, null, null, null, true)
         game("ask_unknown", Shown(State.ASK), null, null, null, null, null, true)
+        game("failed", Shown(State.OFF, "I couldn't read the pieces on this board. Tap below to try again, or send a report so it can be fixed.", failed = true), null, null, null, null, null, true)
         game("off", Shown(State.OFF), null, null, null, null, null, true)
         game("piece", Shown(State.ON, score = "-3.2", whiteAhead = false, yours = true, piece = 2, help = Help.PIECE), "b1", null, "c4", Grade.BLUNDER, 0.2f, false)
         val c = org.robolectric.RuntimeEnvironment.getApplication(); val b = Bitmap.createBitmap(324, 324, Bitmap.Config.ARGB_8888)

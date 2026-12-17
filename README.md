@@ -12,7 +12,7 @@ Needs Android 14 or newer and a 64-bit phone.
 
 ## Use
 1. Start a bot game in the Chess.com app, with or without a clock.
-2. Bot Coach asks if it's a bot. If it recognized the bot screens, tap yes. If it couldn't tell, hold the button for a second. It asks again for every new game.
+2. Bot Coach asks if it's a bot. If it recognized the bot screens, tap yes. If it couldn't tell, hold the button for a second. It asks again for every new game. You can also join a game that's already going: tap the button, then I'm playing a bot.
 3. The arrow is the best move. The bar above the board shows who is winning (white part = White). Each of your moves gets a mark: star (best), check (good), ?! (inaccuracy), ? (mistake), ?? (blunder).
 4. Tap the floating button for the top three moves, your accuracy, less help, or to share the game as PGN to an app such as Chessis. Drag the button to move it.
 5. In the Bot Coach app you can change the amount of help and the marker color, or turn off the bar and the marks. The small board there shows how it will look. Check for update is there too.
@@ -21,10 +21,10 @@ Needs Android 14 or newer and a 64-bit phone.
 Chess.com allows outside help against its bots and bans it against people. Bot Coach looks for things only bot games have (the Challenge, Friendly and Assisted choices, the Hint and Undo buttons) and things only games against people have (searching for an opponent, offering a draw). With a person it stays off. A clock is ignored, because bots can have one. It can miss a game against a person, so your answer is what counts.
 
 ## Not checked yet
-Tested on drawn boards (900 screens, 5 board styles), not in the real Chess.com app. The bot and person words come from Chess.com's help pages and best guesses. If something is off, take a screenshot and send it to Claude.
+Tested on drawn boards (900 screens, 5 board styles), not in the real Chess.com app. The bot and person words come from Chess.com's help pages and best guesses. If something is off, tap the floating button, Stop if it is coaching, then Send a report. It shares a picture of the Chess.com screen and how it was read. Send both files to Claude.
 
 ## For Claude
-- `Chess.kt` rules and notation, `Vision.kt` board finding, reading and game tracking, `Engine.kt` Stockfish over UCI and move grades, `Guard.kt` bot or person, `CoachService.kt` the service.
+- `Chess.kt` rules and notation, `Vision.kt` board finding, reading and game tracking, `Shapes.kt` naming pieces by outline when joining a game before the piece style is learned, `Engine.kt` Stockfish over UCI and move grades, `Guard.kt` bot or person, `CoachService.kt` the service.
 - Look: `Theme.kt` colors, buttons and piece shapes, `Overlay.kt` floating button and card, `Board.kt` arrow, bar and marks, `Settings.kt` the app's screen. `LookTest` draws them all into `app/build/look` on the PC.
 - Build from this folder with JDK 17: `gradle testReleaseUnitTest assembleRelease`, then copy the APK to `BotCoach.apk`.
 - Stockfish 19 (GPL v3) is `app/src/main/jniLibs/arm64-v8a/libstockfish.so`, unchanged from the official `stockfish-android-arm64-universal` file. Its license is in `assets`. The file is not in this repository (about 100 MB): take it from https://github.com/official-stockfish/Stockfish/releases/tag/sf_19, which also has its source.

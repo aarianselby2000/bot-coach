@@ -34,7 +34,8 @@ class Seen(val cover: Float, val lum: Float, val patch: IntArray) {
     }
 }
 
-private fun dist(a: Int, b: Int) = abs((a shr 16 and 255) - (b shr 16 and 255)) + abs((a shr 8 and 255) - (b shr 8 and 255)) + abs((a and 255) - (b and 255))
+private fun dist(a: Int, b: Int) = Vision.dist(a, b)
+private fun apart(a: Int, b: Int) = abs((a shr 16 and 255) - (b shr 16 and 255)) + abs((a shr 8 and 255) - (b shr 8 and 255)) + abs((a and 255) - (b and 255))
 private fun lum(c: Int) = ((c shr 16 and 255) * 299 + (c shr 8 and 255) * 587 + (c and 255) * 114) / 1000
 private fun median(cs: IntArray): Int {
     fun ch(sh: Int): Int { val v = IntArray(cs.size) { cs[it] shr sh and 255 }; v.sort(); return (v[(v.size - 1) / 2] + v[v.size / 2]) / 2 }
@@ -43,6 +44,9 @@ private fun median(cs: IntArray): Int {
 
 object Vision {
     private const val INSET = 0.07f
+
+    fun dist(a: Int, b: Int) = apart(a, b)
+    fun ground(g: Img, x: Float, y: Float, s: Float) = ground(corners(g, x, y, s))
 
     /** Finds the chessboard: 8 x 8 squares in two colours, across (nearly) the whole width. Null if there isn't one. */
     fun find(g: Img, last: Board? = null): Board? {
@@ -197,6 +201,11 @@ class Tracker(val whiteBottom: Boolean, val split: Float, first: Pos, plies: Lis
             while (pos.size > i + 1) { pos.removeAt(pos.size - 1); moves.removeAt(moves.size - 1) }
             return Change.TAKEBACK
         }
+        // Joined a game that was under way while it was the bot's turn: same pieces, other side to move.
+        if (moves.isEmpty() && base.fen() != Pos.START.fen() && !now.attackedKing(now.white)) {
+            val q = Pos(now.b, !now.white, now.castle, -1)
+            path(q, o, 1, seen)?.let { pos[0] = q; it.forEach(::push); return Change.MOVED }
+        }
         path(now, o, 3, seen)?.let { it.forEach(::push); return Change.MOVED }
         return Change.LOST
     }
@@ -238,11 +247,14 @@ class Start(val whiteBottom: Boolean, val split: Float, val plies: List<Int>) {
             return null
         }
 
-        /** A game already under way, read piece by piece. You are to move, unless the bot's king is in check. */
-        fun midGame(seen: Array<Seen>, looks: Looks, whiteBottom: Boolean): Pos? {
-            if (looks.of.size < 12) return null
+        /**
+         * A game already under way, read piece by piece: with your piece style if it's been learned, else by outline.
+         * You are to move, unless the bot's king is in check.
+         */
+        fun midGame(seen: Array<Seen>, looks: Looks, whiteBottom: Boolean, g: Img? = null, r: Board? = null): Pos? {
             val o = Vision.occ(seen, Vision.split(seen) ?: return null, whiteBottom)
-            val b = ByteArray(64) { if (o[it].toInt() == 0) 0 else looks.piece(seen[Vision.screen(it, whiteBottom)], o[it].toInt()).toByte() }
+            val b = if (looks.of.size == 12) ByteArray(64) { if (o[it].toInt() == 0) 0 else looks.piece(seen[Vision.screen(it, whiteBottom)], o[it].toInt()).toByte() }
+                else Shapes.name(g ?: return null, r ?: return null, o, whiteBottom) ?: return null
             if (b.count { it.toInt() == 6 } != 1 || b.count { it.toInt() == -6 } != 1) return null
             var cs = 0
             if (b[4].toInt() == 6) { if (b[7].toInt() == 4) cs += 1; if (b[0].toInt() == 4) cs += 2 }

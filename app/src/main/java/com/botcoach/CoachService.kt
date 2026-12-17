@@ -1,6 +1,7 @@
 package com.botcoach
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
@@ -17,6 +18,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -28,6 +30,8 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -58,6 +62,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var idle = 0
     @Volatile private var state = State.OFF
     private var note = ""
+    private var failed = false                                   // the last yes didn't lead to coaching
     private var rect: Board? = null
     private var onScreen: RectF? = null
     private var seen: Array<Seen>? = null
@@ -67,6 +72,9 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var lost = 0
     private var asked = false                                    // this game was already asked about
     private var wantAsk = false                                  // you tapped the button
+    private var wantBegin = false                                // you said it's a bot
+    private var wantReport = false
+    private var early: Tracker? = null                           // follows the moves made before you answer
     private var foe: String? = null
     private var sign = Sign.NONE                                 // what the screen says about who you're playing
     private var botSeenAt = 0L                                   // when the bot setup screen was last up
@@ -146,8 +154,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             if (++noBoard == 4) {
                 // Left the board before the game got going: the next one could be anyone, so ask again.
                 if (state == State.ON && (track?.moves?.size ?: 0) <= 1) { stop(); track = null; asked = false }
-                if (state == State.PERSON || state == State.ASK) { state = State.OFF; asked = false }; note = "" }
+                if (state == State.PERSON || state == State.ASK) { state = State.OFF; asked = false; wantBegin = false }
+                note = ""
+            }
             between(b, win)
+            if (wantReport) { wantReport = false; report(b, null) }
             if (wantAsk) { wantAsk = false; note = "I can't see a board on this screen." }
             show(false); return
         }
@@ -157,6 +168,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         val s = Vision.read(img, found); seen = s
         val split = track?.split ?: Vision.split(s) ?: 140f
         val key = Vision.occ(s, split, true).joinToString("")
+        if (wantReport) { wantReport = false; report(b, s) }
         if (key != lastKey) { lastKey = key; steady = 0; return }       // pieces still moving: wait for the next look
         steady++
 
@@ -167,11 +179,15 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 if (wantAsk || (start != null && !asked && state == State.OFF)) {
                     wantAsk = false; asked = true
                     sign = who(b, found, win)
-                    if (sign == Sign.PERSON) person() else { state = State.ASK; note = "" }
+                    if (sign == Sign.PERSON) person() else { state = State.ASK; note = ""; failed = false; wantBegin = false; early = start?.let { fresh(it, s) } }
                 }
             }
-            State.ASK -> {}
-            State.ON -> follow(s)
+            State.ASK -> {
+                if (early?.update(s) == Change.LOST) early = null
+                if (early == null) early = Start.match(s)?.let { fresh(it, s) }
+                if (wantBegin) begin(img, found, s)
+            }
+            State.ON -> follow(img, found, s)
         }
         show(true)
     }
@@ -230,41 +246,47 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     // ---------- the game ----------
 
-    /** You said it's a bot: start from the starting position, or read a game under way. */
-    private fun begin() {
-        val s = seen ?: return
-        val st = Start.match(s)
-        val t = if (st != null) {
-            Tracker(st.whiteBottom, st.split, Pos.START, st.plies, looks).also {
-                looks.learn(s, it.now, st.whiteBottom)
-                prefs.p.edit().putString("looks", looks.save()).apply()
-            }
-        } else {
-            val old = track; val split = Vision.split(s)
-            val sides = if (old != null) listOf(old.whiteBottom) else {
-                // Whose pieces are nearer the bottom: pawns and king give it away in all but odd endgames.
-                val low = (0..63).filter { s[it].full && split != null && s[it].lum > split }.map { it shr 3 }.average()
-                val high = (0..63).filter { s[it].full && split != null && s[it].lum <= split }.map { it shr 3 }.average()
-                listOf(low >= high)
-            }
-            sides.firstNotNullOfOrNull { wb -> Start.midGame(s, looks, wb)?.let { p -> Tracker(wb, split!!, p, emptyList(), looks) } }
-        }
-        if (t == null) { state = State.OFF; note = "I can't read this position. Start a new bot game and I'll learn your pieces from the starting position."; show(true); return }
-        track = t; state = State.ON; note = ""; lost = 0
-        grades.clear(); better.clear()
-        ponder(); show(true)
+    private fun fresh(st: Start, s: Array<Seen>) = Tracker(st.whiteBottom, st.split, Pos.START, st.plies, looks).also {
+        looks.learn(s, it.now, st.whiteBottom)
+        prefs.p.edit().putString("looks", looks.save()).apply()
     }
 
-    private fun stop() { jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0 }
+    /** You said it's a bot: carry on from the start that was seen, or read a game under way. */
+    private fun begin(g: Img, r: Board, s: Array<Seen>) {
+        wantBegin = false
+        val t = early ?: join(g, r, s)
+        early = null
+        if (t == null) { state = State.OFF; asked = true; failed = true; note = "I couldn't read the pieces on this board. Tap below to try again, or send a report so it can be fixed."; return }
+        track = t; state = State.ON; note = ""; lost = 0; failed = false
+        grades.clear(); better.clear()
+        ponder()
+    }
 
-    private fun follow(s: Array<Seen>) {
+    /** Reads a game that's already under way. */
+    private fun join(g: Img, r: Board, s: Array<Seen>): Tracker? {
+        val split = Vision.split(s) ?: return null
+        // You're at the bottom: whichever colour has its pieces lower down, on average.
+        val w = (0..63).filter { s[it].full && s[it].lum > split }; val b = (0..63).filter { s[it].full && s[it].lum <= split }
+        val low = w.map { it shr 3 }.average() >= b.map { it shr 3 }.average()
+        return Start.midGame(s, looks, low, g, r)?.let { Tracker(low, split, it, emptyList(), looks) }
+    }
+
+    private fun stop() { wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0 }
+
+    private fun follow(g: Img, r: Board, s: Array<Seen>) {
         val t = track ?: return
         when (t.update(s)) {
             Change.SAME -> lost = 0
             Change.MOVED -> { lost = 0; ponder() }
             Change.TAKEBACK -> { lost = 0; grades.keys.removeAll { it >= t.moves.size }; ponder() }
             Change.NEW_GAME -> { stop(); track = null; asked = false; note = "" }
-            Change.LOST -> if (++lost >= 5) { stop(); asked = true; note = "I lost track of the game. If it's still the bot game, tap the button to carry on." }
+            Change.LOST -> {
+                if (++lost == 3) join(g, r, s)?.let { j ->
+                    // Missed a move: read the board again, but only if it's clearly the same game.
+                    if (j.whiteBottom == t.whiteBottom && (0..63).count { j.now.b[it] != t.now.b[it] } <= 10) { track = j; lost = 0; grades.clear(); better.clear(); ponder(); return }
+                }
+                if (lost >= 5) { stop(); asked = true; failed = true; note = "I lost track of the game. If it's still the bot game, tap below to carry on." }
+            }
         }
     }
 
@@ -326,7 +348,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private fun show(board: Boolean) {
         val t = track; val area = onScreen
         val v = when (state) {
-            State.OFF, State.PERSON -> Shown(state, note)
+            State.OFF, State.PERSON -> Shown(state, note, failed = failed)
             State.ASK -> Shown(state, foe = foe, sign = sign)
             State.ON -> if (t == null) return else coaching(t, if (board) area else null)
         }
@@ -375,12 +397,13 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
                 box?.let { wm.updateViewLayout(it, at) }
                 prefs.p.edit().putInt("x", at.x).putInt("y", at.y).apply()
             },
-            yes = { ui.open = false; h.post { if (state == State.ASK) begin() } },
-            no = { ui.open = false; h.post { state = State.OFF; asked = true; note = "Off for this game."; show(true) } },
+            yes = { h.post { if (state == State.ASK) { wantBegin = true; again(0) } } },
+            no = { ui.open = false; h.post { stop(); asked = true; failed = false; note = "Off for this game."; show(true) } },
             start = { h.post { wantAsk = true; lastKey = ""; again(0) } },
             stop = { ui.open = false; h.post { stop(); asked = true; note = "Stopped. Tap below to carry on."; show(true) } },
             share = { ui.open = false; h.post { track?.let { t -> share(pgn(t)) } } },
             help = { v -> h.post { prefs.help = v } },
+            report = { h.post { wantReport = true; again(0) } },
         )
     }
 
@@ -404,13 +427,36 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private fun draw(v: Shown) {
         if (layer == null) layer = BoardView(this).also { wm.addView(it, params(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)) }
         if (v.state == State.ASK && drawn != State.ASK) ui.open = true          // the question opens by itself
-        if (v.state != State.ASK && drawn == State.ASK) ui.open = false
+        if (v.state != State.ASK && v.state != drawn && drawn != null) ui.open = v.state == State.OFF && v.failed   // say why it went off
         drawn = v.state; ui.shown = v; layer?.marks = v.marks
         if (box == null) box = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@CoachService); setViewTreeSavedStateRegistryOwner(this@CoachService)
             setContent { Overlay(ui, acts) }
             wm.addView(this, at)
         }
+    }
+
+    /** Shares a picture of the Chess.com screen and how it was read. Only when you tap Send a report. */
+    private fun report(b: Bitmap, s: Array<Seen>?) {
+        try {
+            val dir = File(cacheDir, "share").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+            val pic = File(dir, "bot-coach-screen.png"); FileOutputStream(pic).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val v = packageManager.getPackageInfo(packageName, 0).versionName
+            val txt = File(dir, "bot-coach-report.txt")
+            txt.writeText(buildString {
+                append("Bot Coach $v on Android ${android.os.Build.VERSION.RELEASE}, picture ${b.width} x ${b.height}\n")
+                append("state $state, board $rect, said $sign, learned ${looks.of.size} of 12 pieces, note: $note\n")
+                track?.let { append("position ${it.now.fen()}\n") }
+                if (s == null) append("no board found\n") else {
+                    append("light/dark split ${Vision.split(s)}, start ${Start.match(s) != null}\n")
+                    for (r in 0..7) append((0..7).joinToString("  ") { c -> s[r * 8 + c].let { q -> "%s%3d/%3d".format(if (q.full) "#" else ".", (q.cover * 100).toInt(), q.lum.toInt()) } }).append('\n')
+                }
+            })
+            val uris = ArrayList(listOf(pic, txt).map { FileProvider.getUriForFile(this, "$packageName.files", it) })
+            val i = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            i.clipData = ClipData.newRawUri("", uris[0]).apply { addItem(ClipData.Item(uris[1])) }
+            startActivity(Intent.createChooser(i, "Send report to").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: Exception) { Log.w(TAG, "report", e); note = "Couldn't make the report: ${e.message}" }
     }
 
     private fun share(pgn: String) {
