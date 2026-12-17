@@ -26,7 +26,13 @@ class Prefs(c: Context) {
     var spot: String get() = p.getString("spot", "") ?: ""; set(v) = p.edit().putString("spot", v).apply()
     /** Games Bot Coach can't see: the arrow and your taps on Chess.com's board (or else a small board of its own). */
     var onBoard: Boolean get() = p.getBoolean("onBoard", true); set(v) = p.edit().putBoolean("onBoard", v).apply()
+    /** Your arrow in your pieces' color and the bot's last move in its own, instead of the marker color. */
+    var sides: Boolean get() = p.getBoolean("sides", true); set(v) = p.edit().putBoolean("sides", v).apply()
     var arrow: Int get() = p.getInt("arrow", 0).coerceIn(0, ARROWS.size - 1); set(v) = p.edit().putInt("arrow", v).apply()
 
-    companion object { val ARROWS = intArrayOf(0xFFFFAA00.toInt(), 0xFF4FB3F6.toInt(), 0xFF9BE04A.toInt(), 0xFFE36BD8.toInt()) }
+    companion object {
+        const val WHITE = 0xFFF7F7F5.toInt(); const val BLACK = 0xFF262421.toInt(); const val GRAY = 0xFF9A9894.toInt()
+        /** The arrow for your move, and for the bot's. */
+        fun colors(p: Prefs, whiteYou: Boolean) = if (p.sides) (if (whiteYou) WHITE to BLACK else BLACK to WHITE) else ARROWS[p.arrow] to GRAY
+        val ARROWS = intArrayOf(0xFFFFAA00.toInt(), 0xFF4FB3F6.toInt(), 0xFF9BE04A.toInt(), 0xFFE36BD8.toInt()) }
 }

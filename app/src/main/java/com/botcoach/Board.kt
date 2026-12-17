@@ -20,6 +20,7 @@ import kotlin.math.sin
 class Marks(
     val board: RectF, val from: Int? = null, val to: Int? = null,   // the suggested move (to = null: only which piece)
     val badgeAt: Int? = null, val grade: Grade? = null, val whiteWin: Float? = null, val score: String = "", val color: Int = Prefs.ARROWS[0],
+    val bot: Int? = null, val botColor: Int = Prefs.GRAY,          // the bot's last move, as a move of screen squares
 )
 
 /** The round move marks: star, tick, ?!, ? and ??. */
@@ -60,7 +61,7 @@ class BoardView(c: Context, private val local: Boolean = false) : View(c) {
     var marks: Marks? = null
         set(v) {
             val o = field; field = v
-            val arrow = v?.from != o?.from || v?.to != o?.to; val badge = v?.badgeAt != o?.badgeAt || v?.grade != o?.grade
+            val arrow = v?.from != o?.from || v?.to != o?.to || v?.bot != o?.bot; val badge = v?.badgeAt != o?.badgeAt || v?.grade != o?.grade
             val b0 = bar; val b1 = v?.whiteWin ?: bar
             if (local || v == null) { grow = 1f; pop = 1f; bar = b1 }
             else if (arrow || badge || b0 != b1) {
@@ -83,11 +84,12 @@ class BoardView(c: Context, private val local: Boolean = false) : View(c) {
         fun cx(i: Int) = m.board.left + ((i and 7) + 0.5f) * s
         fun cy(i: Int) = m.board.top + ((i shr 3) + 0.5f) * s
         if (m.whiteWin != null) bar(cv, m)
+        m.bot?.let { b -> arrow(cv, cx(b.from), cy(b.from), cx(b.to), cy(b.to), s, m.botColor, 0xB0) }
         if (m.from != null) {
             // Corner brackets around the piece to move.
             p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
             val q = s * (0.46f + 0.10f * (1 - grow)); val l = s * 0.2f
-            for ((w, col) in listOf(s * 0.115f to 0x73000000, s * 0.07f to m.color)) {
+            for ((w, col) in listOf(s * 0.115f to edge(m.color), s * 0.07f to m.color)) {
                 p.strokeWidth = w; p.color = col
                 for (dx in intArrayOf(-1, 1)) for (dy in intArrayOf(-1, 1)) {
                     val x = cx(m.from) + dx * q; val y = cy(m.from) + dy * q
@@ -103,7 +105,10 @@ class BoardView(c: Context, private val local: Boolean = false) : View(c) {
     }
 
     /** Straight, or bent for a knight. One outlined shape, so it stays readable on every board colour. */
-    private fun arrow(cv: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, s: Float, color: Int) {
+    /** A see-through outline that stands out from the arrow: dark around light colors, light around dark ones. */
+    private fun edge(c: Int) = if (Color.red(c) * 0.3f + Color.green(c) * 0.59f + Color.blue(c) * 0.11f < 90) 0x99FFFFFF.toInt() else 0x73000000
+
+    private fun arrow(cv: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, s: Float, color: Int, alpha: Int = 0xE0) {
         val dx = x1 - x0; val dy = y1 - y0
         val knight = abs(abs(dx) - abs(dy)) > s * 0.5f && minOf(abs(dx), abs(dy)) > s * 0.5f && hypot(dx, dy) < s * 2.5f
         val bx = if (!knight) x0 else if (abs(dx) > abs(dy)) x1 else x0
@@ -118,8 +123,8 @@ class BoardView(c: Context, private val local: Boolean = false) : View(c) {
         p.getFillPath(line, body)
         val tip = Path().apply { moveTo(tipX, tipY); lineTo(ex - uy * w * 2.5f, ey + ux * w * 2.5f); lineTo(ex + uy * w * 2.5f, ey - ux * w * 2.5f); close() }
         body.op(tip, Path.Op.UNION)
-        p.strokeWidth = s * 0.045f; p.strokeJoin = Paint.Join.ROUND; p.color = 0x73000000; cv.drawPath(body, p)
-        p.style = Paint.Style.FILL; p.color = (color and 0xFFFFFF) or 0xE0000000.toInt(); cv.drawPath(body, p)
+        p.strokeWidth = s * 0.045f; p.strokeJoin = Paint.Join.ROUND; p.color = edge(color); cv.drawPath(body, p)
+        p.style = Paint.Style.FILL; p.color = (color and 0xFFFFFF) or (alpha shl 24); cv.drawPath(body, p)
     }
 
     /** Who's winning: white's share from the left, with the score at the end of the side that's ahead. */

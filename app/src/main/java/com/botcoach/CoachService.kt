@@ -51,7 +51,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private val engine by lazy { Engine(applicationInfo.nativeLibraryDir + "/libstockfish.so") }
     private val prefs by lazy { Prefs(this) }
     private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
-        if (k == "help" || k == "bar" || k == "badges" || k == "arrow" || k == "simple") h.post { setHelp(); if (state == State.ON) show(rect != null) }
+        if (k == "help" || k == "bar" || k == "badges" || k == "arrow" || k == "simple" || k == "sides") h.post { setHelp(); if (state == State.ON) show(rect != null) }
     }
 
     private var running = false
@@ -514,6 +514,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         val m = if (help != Help.RATE) best(t) else null
         val win = top?.let { val w = Score.win(it); (if (white) w else 100 - w).toFloat() / 100 }
         val score = if (top == null || t.now.over) "" else Score.text(top, !white)        // from White's side, like Chess.com
+        val (mine, theirs) = Prefs.colors(prefs, low)
         return Shown(
             State.ON, note, foe, score = score, whiteAhead = top == null || ahead(top), yours = t.yourTurn,
             move = m?.let { t.now.san(it) }, piece = m?.let { abs(t.now.b[it.from].toInt()) } ?: 0,
@@ -525,11 +526,12 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             simple = simple, accuracy = if (simple || grades.isEmpty()) null else grades.values.map { Score.accuracy(it.second) }.average().toInt(),
             counts = grades.values.groupingBy { it.first }.eachCount(), help = help,
             hand = if (!hand) null else Hand(t.now.b, low, m?.from, if (help == Help.ARROW) m?.to else null, t.moves.lastOrNull(), pick,
-                if (pick < 0) emptyList() else t.now.legal.filter { it.from == pick }.map { it.to }, promo.isNotEmpty(), t.moves.isNotEmpty(), prefs.mini, Prefs.ARROWS[prefs.arrow]),
+                if (pick < 0) emptyList() else t.now.legal.filter { it.from == pick }.map { it.to }, promo.isNotEmpty(), t.moves.isNotEmpty(), prefs.mini, mine, theirs),
             real = if (!hand || !real) null else spot()?.let { sp -> Real(sp, catching, own, if (first >= 0) Vision.screen(first, low) else null, low, if (catching) t.now.b.copyOf() else null) },
             marks = (if (hand && real && !catching && !lining) spot() else area)?.let { r ->
                 Marks(r, m?.let { Vision.screen(it.from, low) }, if (help == Help.ARROW) m?.let { Vision.screen(it.to, low) } else null,
-                    if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar && !simple) win else null, score, Prefs.ARROWS[prefs.arrow])
+                    if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar && !simple) win else null, score, mine,
+                    t.moves.lastOrNull()?.takeIf { t.yourTurn }?.let { b -> mv(Vision.screen(b.from, low), Vision.screen(b.to, low)) }, theirs)
             },
         )
     }

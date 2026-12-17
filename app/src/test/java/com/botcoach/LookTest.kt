@@ -45,12 +45,13 @@ class LookTest {
 
     private val p = Pos.parse("r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4")
 
-    private fun game(name: String, s: Shown, from: String?, to: String?, badge: String?, g: Grade?, win: Float?, open: Boolean) = shot(name) {
+    private fun game(name: String, s: Shown, from: String?, to: String?, badge: String?, g: Grade?, win: Float?, open: Boolean, bot: String? = null, black: Boolean = false) = shot(name) {
         fun n(q: String) = Vision.screen((q[1] - '1') * 8 + (q[0] - 'a'), true)
         Box(Modifier.fillMaxSize().background(Tone.Back)) {
             DemoBoard(p, 0, 8, 420f, 62 to 45)
             AndroidView({ BoardView(it, true) }, Modifier.fillMaxSize(), update = {
-                it.marks = Marks(RectF(0f, 420f, 824f, 1244f), from?.let(::n), to?.let(::n), badge?.let(::n), g, win, s.score)
+                it.marks = Marks(RectF(0f, 420f, 824f, 1244f), from?.let(::n), to?.let(::n), badge?.let(::n), g, win, s.score, if (bot == null) Prefs.ARROWS[0] else if (black) Prefs.BLACK else Prefs.WHITE,
+                    bot?.let { mv(n(it.take(2)), n(it.drop(2))) }, if (black) Prefs.WHITE else Prefs.BLACK)
             })
             Box(Modifier.offset(8.dp, 40.dp)) { Overlay(Ui().apply { shown = s; this.open = open }, Acts()) }
         }
@@ -71,7 +72,8 @@ class LookTest {
         game("tap_bot", Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 1, null, null, 45)), null, null, null, null, null, true)
         game("tap_small", Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 0, null, null, -1, true, false)), null, null, null, null, null, true)
         val rr = Real(RectF(0f, 420f, 824f, 1244f), false, false)
-        game("real_arrow", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1), real = rr), "f3", "g5", null, null, null, false)
+        game("real_arrow", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1), real = rr), "f3", "g5", null, null, null, false, "g8f6")
+        game("real_arrow_black", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, real = rr), "f3", "g5", null, null, null, false, "g8f6", true)
         game("real_card", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1), real = rr), "f3", "g5", null, null, null, true)
         val catching = Real(rr.board, true, false, Vision.screen(52, true), true, p.b.copyOf().also { it[62] = it[45]; it[45] = 0 })          // before the bot's Nf6
         shot("real_catch") {

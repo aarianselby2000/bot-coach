@@ -32,7 +32,7 @@ import kotlin.math.abs
 class Hand(
     val b: ByteArray, val whiteBottom: Boolean, val from: Int? = null, val to: Int? = null,     // Stockfish's move
     val last: Int? = null, val pick: Int = -1, val targets: List<Int> = emptyList(), val promote: Boolean = false,
-    val canUndo: Boolean = false, val size: Int = 1, val color: Int = Prefs.ARROWS[0],
+    val canUndo: Boolean = false, val size: Int = 1, val color: Int = Prefs.ARROWS[0], val botColor: Int = Prefs.GRAY,
 ) { companion object { val WIDTHS = intArrayOf(224, 280, 336) } }
 
 @Composable
@@ -59,7 +59,8 @@ fun TapBoard(h: Hand, tap: (Int) -> Unit) = Box(
     }
     AndroidView({ BoardView(it, true) }, Modifier.fillMaxSize(), update = { v ->
         val w = Hand.WIDTHS[h.size] * v.resources.displayMetrics.density
-        v.marks = Marks(RectF(0f, 0f, w, w), h.from?.let { Vision.screen(it, h.whiteBottom) }, h.to?.let { Vision.screen(it, h.whiteBottom) }, color = h.color)
+        v.marks = Marks(RectF(0f, 0f, w, w), h.from?.let { Vision.screen(it, h.whiteBottom) }, h.to?.let { Vision.screen(it, h.whiteBottom) }, color = h.color,
+            bot = h.last?.takeIf { m -> h.b[m.to] * (if (h.whiteBottom) 1 else -1) < 0 }?.let { m -> mv(Vision.screen(m.from, h.whiteBottom), Vision.screen(m.to, h.whiteBottom)) }, botColor = h.botColor)
     })
 }
 
