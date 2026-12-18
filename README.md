@@ -28,7 +28,7 @@ While you tap, ghost pieces show where Bot Coach thinks every piece is, drawn in
 
 Unlock board (in the card: tap the floating button) lets you put pieces anywhere, for a bot with a custom start position or to fix a mistake. Bot Coach's pieces show small in each square's corner. Tap a piece, then where it goes; or pick a piece below the board and tap squares to place it; the cross empties squares, and holding a square empties it too. Start sets up the normal start. Choose who moves next, then Lock: that becomes the game. Castling is allowed where king and rook are on their starting squares.
 
-The card also has Undo, Line up board (arrows nudge the grid 2 pixels at a time), Small board, New game and Share. A pawn reaching the end opens the card to pick the piece.
+The card also has Undo, Line up board (1-pixel lines; the arrows nudge the grid 1 pixel at a time), Small board, New game and Share. A pawn reaching the end opens the card to pick the piece.
 
 Small board (also a switch in the app, under When Chess.com blocks the screen): a board of Bot Coach's own that floats over the game, for tapping both sides' moves in. Undo takes back one move, Size changes its size, tapping the floating button hides or shows it, and dragging the button moves it.
 

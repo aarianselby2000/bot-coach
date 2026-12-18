@@ -93,15 +93,18 @@ fun LineUp(start: RectF, full: Float, done: (RectF) -> Unit, cancel: () -> Unit)
             r = RectF(x, y, x + s, y + s)
         }
     }) {
-        val q = r.width() / 8; val line = Color(0xFFB8A6FF); val w = 1.5.dp.toPx()
-        for (i in 0..63) if (((i and 7) + (i shr 3)) % 2 == 1) drawRect(Color(0x337F77DD), Offset(r.left + (i and 7) * q, r.top + (i shr 3) * q), Size(q, q))
+        // Hairlines, 1 pixel wide, with no shading, so you can see exactly where each one falls on Chess.com's squares.
+        // The handles sit outside the corners so they never hide an edge.
+        val q = r.width() / 8; val line = Color(0xFFFF2BD6)
         for (i in 0..8) {
-            drawLine(line, Offset(r.left + i * q, r.top), Offset(r.left + i * q, r.bottom), w)
-            drawLine(line, Offset(r.left, r.top + i * q), Offset(r.right, r.top + i * q), w)
+            drawLine(line, Offset(r.left + i * q, r.top), Offset(r.left + i * q, r.bottom), 1f)
+            drawLine(line, Offset(r.left, r.top + i * q), Offset(r.right, r.top + i * q), 1f)
         }
-        drawRect(Color(0xFF7F77DD), Offset(r.left, r.top), Size(r.width(), r.height()), style = Stroke(3.dp.toPx()))
-        for (c in listOf(Offset(r.left, r.top), Offset(r.right, r.top), Offset(r.left, r.bottom), Offset(r.right, r.bottom))) {
-            drawCircle(Color.White, 9.dp.toPx(), c); drawCircle(Color(0xFF7F77DD), 7.dp.toPx(), c)
+        val o = 14.dp.toPx(); val tick = 10.dp.toPx()
+        for ((cx, cy) in listOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1)) {
+            val x = if (cx < 0) r.left else r.right; val y = if (cy < 0) r.top else r.bottom
+            drawLine(line, Offset(x + cx * 3f, y), Offset(x + cx * (3f + tick), y), 1f); drawLine(line, Offset(x, y + cy * 3f), Offset(x, y + cy * (3f + tick)), 1f)
+            drawCircle(Color.White, 6.dp.toPx(), Offset(x + cx * o, y + cy * o)); drawCircle(line, 4.5.dp.toPx(), Offset(x + cx * o, y + cy * o))
         }
     }
     Column(
@@ -112,7 +115,7 @@ fun LineUp(start: RectF, full: Float, done: (RectF) -> Unit, cancel: () -> Unit)
         Text("Line up the board", color = Tone.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Note("Drag the grid and pinch it until each square sits on one of Chess.com's, then fine-tune with the arrows. Bot Coach remembers it.")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val k = 2f
+            val k = 1f
             for ((label, d) in listOf("\u2190" to Triple(-k, 0f, 0f), "\u2192" to Triple(k, 0f, 0f), "\u2191" to Triple(0f, -k, 0f), "\u2193" to Triple(0f, k, 0f), "\u2212" to Triple(0f, 0f, -k), "+" to Triple(0f, 0f, k)))
                 LipButton(label, Modifier.weight(1f), main = false) { step(d.first, d.second, d.third) }
         }
