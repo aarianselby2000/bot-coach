@@ -220,7 +220,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private fun catchStart() {
         val t = track ?: return; if (!hand || !real || state != State.ON || t.now.over || edit) return
         note = ""; first = -1
-        if (catching) { catching = false; own = false; show(false); return }
+        if (catching) { show(false); return }                    // already waiting for the move: start the taps over
         assumed = false
         if (lining || spot() == null) { lining = true; show(false); return }
         if (t.yourTurn && !own) {
@@ -242,12 +242,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         if (ms.isEmpty() && assumed && t.moves.isNotEmpty()) {
             // Not a move for the bot after Stockfish's: then you played something else. Take that instead.
             val mine = Spot.moves(t.pos[t.moves.size - 1], a, q)
-            if (mine.isNotEmpty()) { t.undo(); assumed = false; if (mine.size > 1) { promo = mine; show(false); return }; enter(t, mine[0]); note = "Got it, you played ${t.pos[t.moves.size - 1].san(mine[0])}. Now the bot's move."; show(false); return }
+            if (mine.isNotEmpty()) { t.undo(); assumed = false; val m = mine.firstOrNull { it.promo == 5 } ?: mine[0]; enter(t, m); note = "Got it, you played ${t.pos[t.moves.size - 1].san(m)}. Now the bot's move."; show(false); return }
         }
         when {
             ms.isEmpty() -> note = "That isn't a move ${if (t.yourTurn) "you" else "the bot"} can make. Tap the two squares again."
-            ms.size > 1 -> promo = ms
-            else -> enter(t, ms[0])
+            else -> enter(t, ms.firstOrNull { it.promo == 5 } ?: ms[0])      // a pawn at the end becomes a queen; Unlock board for anything else
         }
         show(false)
     }
@@ -684,7 +683,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         if (v.state == State.ASK && drawn != State.ASK) ui.open = true          // the question opens by itself
         if (v.state != State.ASK && v.state != drawn && drawn != null) ui.open = v.state == State.OFF && (v.failed || v.busy)   // say why it went off
         if (v.lining != null) ui.open = false
-        val card = v.hand != null && v.lining == null && (v.real == null || v.hand.promote)              // on Chess.com's board the card opens only to pick a piece
+        val card = v.hand != null && v.lining == null && v.real == null                                  // on Chess.com's board the menu opens only when you tap
         if (card && !board) ui.open = true
         board = card
         drawn = v.state; ui.shown = v; layer?.marks = v.marks
@@ -702,7 +701,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         }
         val e = v.real?.takeIf { it.edit }
         if (e == null) { bar?.let { try { wm.removeView(it) } catch (_: Exception) {} }; bar = null }
-        else if (bar == null) bar = view { ui.shown.real?.let { EditBar(it, acts) } }.also { wm.addView(it, params(-1, -2, 0).apply { gravity = Gravity.BOTTOM }) }
+        else if (bar == null) bar = view { ui.shown.real?.let { EditBar(it, ui.shown.note, acts) } }.also { wm.addView(it, params(-1, -2, 0).apply { gravity = Gravity.BOTTOM }) }
         val l = v.lining
         if (l == null) { grid?.let { try { wm.removeView(it) } catch (_: Exception) {} }; grid = null }
         else if (grid == null) {

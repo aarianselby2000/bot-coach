@@ -79,7 +79,7 @@ fun Overlay(ui: Ui, a: Acts) = Column(Modifier.padding(4.dp), verticalArrangemen
         Modifier.width((ui.shown.hand?.takeIf { ui.shown.real == null }?.let { Hand.WIDTHS[it.size] + 28 } ?: 304).dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        when (ui.shown.state) { State.ASK -> Ask(ui.shown, a); State.ON -> ui.shown.hand?.let { h -> ui.shown.real?.let { RealCard(ui.shown, h, it, a) } ?: TapCard(ui.shown, h, a) } ?: Coaching(ui.shown, a); else -> Off(ui.shown, a) }
+        when (ui.shown.state) { State.ASK -> Ask(ui.shown, a); State.ON -> ui.shown.hand?.let { h -> ui.shown.real?.let { RealCard(a) } ?: TapCard(ui.shown, h, a) } ?: Coaching(ui.shown, a); else -> Off(ui.shown, a) }
     }
 }
 
@@ -116,19 +116,15 @@ private fun Pill(s: Shown, a: Acts) {
     }
 }
 
-/** The one button that matters on Chess.com's board, next to the floating button: Bot moved (in the bot's color), Cancel, or Lock. */
+/** The one button that matters on Chess.com's board, next to the floating button: Bot moved, in the bot's color. */
 @Composable
 private fun Action(s: Shown, a: Acts) {
     val r = s.real ?: return; if (s.state != State.ON || s.result != null) return
     val shape = RoundedCornerShape(11.dp)
-    val (text, face, ink) = when {
-        r.edit -> Triple("Lock", Tone.Green, Color.White)
-        r.catching -> Triple("Cancel", Tone.Panel, Color.White)
-        else -> Triple("Bot moved", Side.face(!r.whiteBottom), Side.ink(!r.whiteBottom))
-    }
+    val text = "Bot moved"; val face = Side.face(!r.whiteBottom); val ink = Side.ink(!r.whiteBottom)      // always the same: it's the button you reach for every move
     Box(
         Modifier.background(Color(0xFF151412), shape).padding(bottom = 3.dp).background(face, shape).border(1.dp, Color(0x40FFFFFF), shape)
-            .clickable { if (r.edit) a.lock() else a.catch() }.height(36.dp).padding(horizontal = 14.dp),
+            .clickable { a.catch() }.height(36.dp).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 }

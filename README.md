@@ -26,9 +26,9 @@ Chess.com blocks screenshots and screen recording during games on Android to kee
 
 While you tap, ghost pieces show where Bot Coach thinks every piece is, drawn in Chess.com's own piece set (pick yours in the app; the pictures load from Chess.com the first time and stay on the phone). Over a matching piece a ghost almost disappears, so only gaps show. Any ghost besides the bot's moved piece means it lost track: use Undo, or Unlock.
 
-Unlock board (in the card: tap the floating button) lets you put pieces anywhere, for a bot with a custom start position or to fix a mistake. Bot Coach's pieces show small in each square's corner. Tap a piece, then where it goes; or pick a piece below the board and tap squares to place it; the cross empties squares, and holding a square empties it too. Start sets up the normal start. Choose who moves next, then Lock: that becomes the game. Castling is allowed where king and rook are on their starting squares.
+The menu (tap the floating button to open or close it) always has the same six buttons in the same places: Undo, Unlock board, Line up board (1-pixel lines; the arrows nudge the grid 1 pixel at a time), Small board, New game and Share. It never opens by itself. Bot moved always says the same thing; tapping it again while it waits starts the taps over. A pawn that reaches the end becomes a queen.
 
-The card also has Undo, Line up board (1-pixel lines; the arrows nudge the grid 1 pixel at a time), Small board, New game and Share. A pawn reaching the end opens the card to pick the piece.
+Unlock board lets you move pieces anywhere, for a bot with a custom start position, a different promotion, or to fix a mistake. Bot Coach's pieces show small in each square's corner. Tap a piece, then the square it goes to; hold a square to empty it. Below the board, choose White next or Black next, then Lock: that becomes the game. Castling is allowed where king and rook are on their starting squares.
 
 Small board (also a switch in the app, under When Chess.com blocks the screen): a board of Bot Coach's own that floats over the game, for tapping both sides' moves in. Undo takes back one move, Size changes its size, tapping the floating button hides or shows it, and dragging the button moves it.
 

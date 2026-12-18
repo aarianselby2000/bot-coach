@@ -89,7 +89,7 @@ class LookTest {
                 DemoBoard(p, 0, 8, 420f, 62 to 45)
                 Box(Modifier.offset(0.dp, 210.dp).size(412.dp)) { Catcher(unlocked, {}) }
                 Box(Modifier.offset(8.dp, 40.dp)) { Overlay(Ui().apply { shown = Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 1, null, null, -1), real = unlocked) }, Acts()) }
-                Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { EditBar(unlocked, Acts()) }
+                Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { EditBar(unlocked, "", Acts()) }
             }
         }
         shot("lineup") { Box(Modifier.fillMaxSize().background(Tone.Back)) { DemoBoard(p, 0, 8, 420f, null); LineUp(RectF(40f, 370f, 800f, 1130f), 824f, {}, {}) } }
