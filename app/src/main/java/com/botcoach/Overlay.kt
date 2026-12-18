@@ -69,12 +69,12 @@ class Acts(
     val hold: () -> Unit = {}, val catch: () -> Unit = {}, val real: (Int) -> Unit = {}, val other: () -> Unit = {}, val line: () -> Unit = {}, val mini: () -> Unit = {},
     val lined: (android.graphics.RectF) -> Unit = {}, val unline: () -> Unit = {},
     val unlock: () -> Unit = {}, val lock: () -> Unit = {}, val relock: () -> Unit = {}, val brush: (Int) -> Unit = {}, val setup: () -> Unit = {}, val next: (Boolean) -> Unit = {},
-    val erase: (Int) -> Unit = {},
+    val erase: (Int) -> Unit = {}, val dock: (Float, Float) -> Unit = { _, _ -> },
 )
 
 @Composable
 fun Overlay(ui: Ui, a: Acts) = Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill(ui.shown, a); Action(ui.shown, a) }
+    Pill(ui.shown, a)
     if (ui.open) Column(
         Modifier.width((ui.shown.hand?.takeIf { ui.shown.real == null }?.let { Hand.WIDTHS[it.size] + 28 } ?: 304).dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -114,19 +114,6 @@ private fun Pill(s: Shown, a: Acts) {
             }
         }
     }
-}
-
-/** The one button that matters on Chess.com's board, next to the floating button: Bot moved, in the bot's color. */
-@Composable
-private fun Action(s: Shown, a: Acts) {
-    val r = s.real ?: return; if (s.state != State.ON || s.result != null) return
-    val shape = RoundedCornerShape(11.dp)
-    val text = "Bot moved"; val face = Side.face(!r.whiteBottom); val ink = Side.ink(!r.whiteBottom)      // always the same: it's the button you reach for every move
-    Box(
-        Modifier.background(Color(0xFF151412), shape).padding(bottom = 3.dp).background(face, shape).border(1.dp, Color(0x40FFFFFF), shape)
-            .clickable { a.catch() }.height(36.dp).padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 }
 
 @Composable private fun Say(t: String, c: Color = Color.White) = Text(t, color = c, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)

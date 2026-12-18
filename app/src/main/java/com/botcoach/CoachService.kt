@@ -601,7 +601,9 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var catcher: ComposeView? = null                     // takes your taps on Chess.com's board
     private var caught: RectF? = null
     private var grid: ComposeView? = null                        // the line-up grid
-    private var bar: ComposeView? = null                         // the pieces to place while unlocked
+    private var bar: ComposeView? = null                         // the tray while unlocked
+    private var dock: ComposeView? = null                        // Bot moved, under Chess.com's board
+    private var dockAt: WindowManager.LayoutParams? = null
     private val at by lazy {
         params(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { x = prefs.p.getInt("x", dp(8)); y = prefs.p.getInt("y", dp(40)) }
     }
@@ -621,6 +623,10 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             brush = { k -> h.post { brush = k; first = -1; show(false) } },
             setup = { h.post { if (edit) { ed = Pos.START.b.copyOf(); editWhite = true; first = -1; show(false) } } },
             next = { w -> h.post { editWhite = w; show(false) } },
+            dock = { dx, dy ->
+                prefs.p.edit().putInt("dockX", prefs.p.getInt("dockX", 0) + dx.toInt()).putInt("dockY", prefs.p.getInt("dockY", 0) + dy.toInt()).apply()
+                dockAt?.let { p -> p.x += dx.toInt(); p.y += dy.toInt(); dock?.let { wm.updateViewLayout(it, p) } }
+            },
             erase = { q -> h.post { if (edit) { ed[q] = 0; first = -1; show(false) } } },
             unline = { h.post { lining = false; if (spot() == null) { real = false; note = "Using the small board. Line up Chess.com's board from Settings any time." }; show(false) } },
             drag = { dx, dy ->
@@ -675,6 +681,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         catcher?.let { try { wm.removeView(it) } catch (_: Exception) {} }; catcher = null; caught = null
         grid?.let { try { wm.removeView(it) } catch (_: Exception) {} }; grid = null
         bar?.let { try { wm.removeView(it) } catch (_: Exception) {} }; bar = null
+        dock?.let { try { wm.removeView(it) } catch (_: Exception) {} }; dock = null; dockAt = null
         drawn = null
     }
 
@@ -698,6 +705,15 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             if (r != null) catcher = view { Catcher(ui.shown.real, acts.real, acts.erase) }.also {
                 wm.addView(it, params(r.width().toInt(), r.height().toInt(), 0).apply { x = r.left.toInt(); y = r.top.toInt() })
             }
+        }
+        val d = v.real?.takeIf { v.state == State.ON && v.lining == null }?.board
+        if (d == null) { dock?.let { try { wm.removeView(it) } catch (_: Exception) {} }; dock = null; dockAt = null }
+        else {
+            val w = (d.width() * 0.42f).toInt()
+            val x = (d.right - w - dp(6)).toInt() + prefs.p.getInt("dockX", 0); val y = (d.bottom + dp(4)).toInt() + prefs.p.getInt("dockY", 0)
+            val p = dockAt
+            if (dock == null || p == null) { val n = params(w, -2, 0).apply { this.x = x; this.y = y }; dockAt = n; dock = view { Dock(acts) }.also { wm.addView(it, n) } }
+            else if (p.x != x || p.y != y || p.width != w) { p.x = x; p.y = y; p.width = w; wm.updateViewLayout(dock, p) }
         }
         val e = v.real?.takeIf { it.edit }
         if (e == null) { bar?.let { try { wm.removeView(it) } catch (_: Exception) {} }; bar = null }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -172,6 +173,15 @@ fun EditBar(r: Real, note: String, a: Acts) = Column(
         ) { Text(if (white) "White next" else "Black next", color = if (r.editWhite == white) Side.ink(white) else Tone.Soft, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
         LipButton("Lock", Modifier.weight(1f), onClick = a.lock)
     }
+}
+
+/**
+ * Bot moved, docked just under Chess.com's board at the right, in Chess.com's own green button style, so it looks like part of
+ * the match. It stays in that spot; if it covers something, hold it and drag it once, and it stays where you leave it.
+ */
+@Composable
+fun Dock(a: Acts) = Box(Modifier.fillMaxWidth().pointerInput(a) { detectDragGesturesAfterLongPress { c, d -> c.consume(); a.dock(d.x, d.y) } }) {
+    LipButton("Bot moved", Modifier.fillMaxWidth(), onClick = a.catch)
 }
 
 /** The menu for a game on Chess.com's board: the same six buttons in the same places every time. Tap the floating button to open or close it. */
