@@ -51,7 +51,8 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private val engine by lazy { Engine(applicationInfo.nativeLibraryDir + "/libstockfish.so") }
     private val prefs by lazy { Prefs(this) }
     private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
-        if (k == "help" || k == "bar" || k == "badges" || k == "arrow" || k == "simple" || k == "sides") h.post { setHelp(); if (state == State.ON) show(rect != null) }
+        if (k == "pieces") Sprites.load(this, prefs.pieces)
+        if (k == "help" || k == "bar" || k == "badges" || k == "arrow" || k == "simple" || k == "sides" || k == "pieces") h.post { setHelp(); if (state == State.ON) show(rect != null) }
     }
 
     private var running = false
@@ -85,6 +86,11 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var own = false                                      // ...and the first one is yours, not Stockfish's
     private var first = -1                                       // the square tapped first
     private var lining = false                                   // the line-up grid is up
+    private var assumed = false                                  // Stockfish's move was put in for you when you tapped Bot moved
+    private var edit = false                                     // unlocked: you place Bot Coach's pieces anywhere
+    private var ed = ByteArray(64)                               // the board while unlocked
+    private var brush = 0                                        // a piece to place with each tap, or Real.ERASE
+    private var editWhite = true                                 // who moves next once it's locked
     private var blind = 0                                        // screenshots Android refused in a row
     private var early: Tracker? = null                           // follows the moves made before you answer
     private var foe: String? = null
@@ -113,6 +119,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             looks = try { Looks.load(prefs.p.getString("looks", "") ?: "").apply { loadShapes(prefs.p.getString("shapes", "") ?: "") } } catch (_: Exception) { Looks() }
             setHelp()
         }
+        Sprites.load(this, prefs.pieces)
         wake()
     }
 
@@ -211,30 +218,78 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
 
     /** The floating button, on Chess.com's board: you played Stockfish's move, so the next taps are the bot's reply. Again: never mind. */
     private fun catchStart() {
-        val t = track ?: return; if (!hand || !real || state != State.ON || t.now.over) return
+        val t = track ?: return; if (!hand || !real || state != State.ON || t.now.over || edit) return
         note = ""; first = -1
         if (catching) { catching = false; own = false; show(false); return }
+        assumed = false
         if (lining || spot() == null) { lining = true; show(false); return }
         if (t.yourTurn && !own) {
             val m = if (help != Help.RATE) best(t) else null
             if (m == null) { own = true }                         // no move of Stockfish's to assume: yours comes first
-            else { t.play(m); ponder() }
+            else { t.play(m); assumed = true; ponder() }
         }
         catching = true; show(false)
     }
 
     /** A tap on Chess.com's board while catching. Two squares make a move, in either order. */
     private fun realTap(q: Int) {
-        val t = track ?: return; if (!hand || !real || !catching || state != State.ON || t.now.over) return
+        val t = track ?: return; if (!hand || !real || state != State.ON) return
+        if (edit) { editTap(q); return }
+        if (!catching || t.now.over) return
         note = ""; promo = emptyList()
         if (first < 0 || first == q) { first = if (first == q) -1 else q; show(false); return }
-        val ms = Spot.moves(t.now, first, q); first = -1
+        val ms = Spot.moves(t.now, first, q); val a = first; first = -1
+        if (ms.isEmpty() && assumed && t.moves.isNotEmpty()) {
+            // Not a move for the bot after Stockfish's: then you played something else. Take that instead.
+            val mine = Spot.moves(t.pos[t.moves.size - 1], a, q)
+            if (mine.isNotEmpty()) { t.undo(); assumed = false; if (mine.size > 1) { promo = mine; show(false); return }; enter(t, mine[0]); note = "Got it, you played ${t.pos[t.moves.size - 1].san(mine[0])}. Now the bot's move."; show(false); return }
+        }
         when {
             ms.isEmpty() -> note = "That isn't a move ${if (t.yourTurn) "you" else "the bot"} can make. Tap the two squares again."
             ms.size > 1 -> promo = ms
             else -> enter(t, ms[0])
         }
         show(false)
+    }
+
+    /** Unlocked: a tap places the chosen piece, or picks a piece up and puts it down where you tap next. */
+    private fun editTap(q: Int) {
+        note = ""
+        when {
+            brush == Real.ERASE -> ed[q] = 0
+            brush != 0 -> ed[q] = brush.toByte()
+            first < 0 -> if (ed[q].toInt() != 0) first = q
+            first == q -> first = -1
+            else -> { ed[q] = ed[first]; ed[first] = 0; first = -1 }
+        }
+        show(false)
+    }
+
+    private fun unlock() {
+        val t = track ?: return; if (!hand || !real || state != State.ON) return
+        if (spot() == null) { lining = true; show(false); return }
+        edit = true; ed = t.now.b.copyOf(); editWhite = t.now.white; brush = 0; first = -1; catching = false; own = false; promo = emptyList(); note = ""; show(false)
+    }
+
+    /** Lock: the board you set up becomes the game, with whoever you chose to move next. */
+    private fun lock() {
+        val t = track ?: return; if (!edit) return
+        val b = ed.copyOf(); val v = { i: Int -> b[i].toInt() }
+        note = when {
+            b.count { it.toInt() == 6 } != 1 || b.count { it.toInt() == -6 } != 1 -> "Each side needs exactly one king."
+            (0..7).any { abs(v(it)) == 1 } || (56..63).any { abs(v(it)) == 1 } -> "Pawns can't stand on the first or last row."
+            else -> ""
+        }
+        var cs = 0
+        if (v(4) == 6) { if (v(7) == 4) cs = cs or 1; if (v(0) == 4) cs = cs or 2 }
+        if (v(60) == -6) { if (v(63) == -4) cs = cs or 4; if (v(56) == -4) cs = cs or 8 }
+        val p = Pos(b, editWhite, cs, -1)
+        if (note.isEmpty() && p.attackedKing(!editWhite)) note = "${if (editWhite) "Black" else "White"}'s king can't be in check when ${if (editWhite) "White" else "Black"} moves next."
+        if (note.isNotEmpty()) { show(false); return }
+        val n = Tracker(t.whiteBottom, t.split, p, emptyList(), looks); track = n
+        edit = false; brush = 0; first = -1; grades.clear(); better.clear(); engine.newGame()
+        catching = !n.yourTurn; own = false; assumed = false
+        ponder(); show(false)
     }
 
     private fun best(t: Tracker): Int? = if (!t.yourTurn) null else engine.known[t.game()]?.let { t.order(it.lines).firstOrNull() }?.pv?.firstOrNull()?.let { t.now.find(it) }
@@ -259,7 +314,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     }
 
     private fun enter(t: Tracker, m: Int) {
-        t.play(m); pick = -1; promo = emptyList(); note = ""; first = -1
+        t.play(m); pick = -1; promo = emptyList(); note = ""; first = -1; assumed = false
         if (t.yourTurn || t.now.over) { catching = false; own = false }           // the bot's reply is in: back to the arrow
         ponder(); show(false)
     }
@@ -422,7 +477,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         return null
     }
 
-    private fun stop() { real = false; catching = false; own = false; first = -1; lining = false; wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0; hand = false; forced = false; pick = -1; promo = emptyList() }
+    private fun stop() { edit = false; brush = 0; assumed = false; real = false; catching = false; own = false; first = -1; lining = false; wantBegin = false; early = null; jobs = emptyList(); engine.hurry(); state = State.OFF; lost = 0; hand = false; forced = false; pick = -1; promo = emptyList() }
 
     private fun follow(g: Img, r: Board, s: Array<Seen>) {
         val t = track ?: return
@@ -527,8 +582,9 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             counts = grades.values.groupingBy { it.first }.eachCount(), help = help,
             hand = if (!hand) null else Hand(t.now.b, low, m?.from, if (help == Help.ARROW) m?.to else null, t.moves.lastOrNull(), pick,
                 if (pick < 0) emptyList() else t.now.legal.filter { it.from == pick }.map { it.to }, promo.isNotEmpty(), t.moves.isNotEmpty(), prefs.mini, mine, theirs),
-            real = if (!hand || !real) null else spot()?.let { sp -> Real(sp, catching, own, if (first >= 0) Vision.screen(first, low) else null, low, if (catching) t.now.b.copyOf() else null) },
-            marks = (if (hand && real && !catching && !lining) spot() else area)?.let { r ->
+            real = if (!hand || !real) null else spot()?.let { sp -> Real(sp, catching, own, if (first >= 0) Vision.screen(first, low) else null, low,
+                if (edit) ed.copyOf() else if (catching) t.now.b.copyOf() else null, t.now.white, edit, brush, editWhite) },
+            marks = (if (hand && real && !catching && !lining && !edit) spot() else area)?.let { r ->
                 Marks(r, m?.let { Vision.screen(it.from, low) }, if (help == Help.ARROW) m?.let { Vision.screen(it.to, low) } else null,
                     if (g != null && prefs.badges) Vision.screen(t.moves[i].to, low) else null, g, if (prefs.bar && !simple) win else null, score, mine,
                     t.moves.lastOrNull()?.takeIf { t.yourTurn }?.let { b -> mv(Vision.screen(b.from, low), Vision.screen(b.to, low)) }, theirs)
@@ -546,12 +602,13 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
     private var catcher: ComposeView? = null                     // takes your taps on Chess.com's board
     private var caught: RectF? = null
     private var grid: ComposeView? = null                        // the line-up grid
+    private var bar: ComposeView? = null                         // the pieces to place while unlocked
     private val at by lazy {
         params(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { x = prefs.p.getInt("x", dp(8)); y = prefs.p.getInt("y", dp(40)) }
     }
     internal val acts by lazy {
         Acts(
-            tap = { if (ui.open) ui.open = false else if (ui.shown.state == State.ON && ui.shown.real != null) h.post { catchStart() } else ui.open = true },
+            tap = { ui.open = !ui.open },
             hold = { ui.open = !ui.open },
             catch = { h.post { catchStart() } },
             real = { q -> h.post { realTap(q) } },
@@ -559,6 +616,13 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             line = { ui.open = false; h.post { if (real) { lining = true; catching = false; first = -1; show(false) } } },
             mini = { ui.open = false; h.post { prefs.onBoard = false; real = false; catching = false; lining = false; show(false) } },
             lined = { r -> h.post { saveSpot(r); lining = false; show(false) } },
+            unlock = { ui.open = false; h.post { unlock() } },
+            lock = { h.post { lock() } },
+            relock = { h.post { edit = false; brush = 0; first = -1; note = ""; show(false) } },
+            brush = { k -> h.post { brush = k; first = -1; show(false) } },
+            setup = { h.post { if (edit) { ed = Pos.START.b.copyOf(); editWhite = true; first = -1; show(false) } } },
+            next = { w -> h.post { editWhite = w; show(false) } },
+            erase = { q -> h.post { if (edit) { ed[q] = 0; first = -1; show(false) } } },
             unline = { h.post { lining = false; if (spot() == null) { real = false; note = "Using the small board. Line up Chess.com's board from Settings any time." }; show(false) } },
             drag = { dx, dy ->
                 val m = wm.maximumWindowMetrics.bounds
@@ -578,6 +642,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             square = { q -> h.post { square(q) } },
             promote = { k -> h.post { track?.let { t -> promo.firstOrNull { it.promo == k }?.let { enter(t, it) } } } },
             undo = { h.post { if (hand) track?.let { t ->
+                if (edit) return@let
                 if (pick < 0 && promo.isEmpty() && first < 0) { t.undo(); grades.keys.removeAll { it >= t.moves.size }; ponder(); if (real) { catching = !t.yourTurn; own = false } }
                 pick = -1; promo = emptyList(); first = -1; note = ""; show(false)
             } } },
@@ -610,6 +675,7 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
         box?.let { try { wm.removeView(it) } catch (_: Exception) {} }; box = null
         catcher?.let { try { wm.removeView(it) } catch (_: Exception) {} }; catcher = null; caught = null
         grid?.let { try { wm.removeView(it) } catch (_: Exception) {} }; grid = null
+        bar?.let { try { wm.removeView(it) } catch (_: Exception) {} }; bar = null
         drawn = null
     }
 
@@ -627,13 +693,16 @@ class CoachService : AccessibilityService(), SavedStateRegistryOwner {
             setContent { Overlay(ui, acts) }
             wm.addView(this, at)
         }
-        val r = v.real?.takeIf { it.catching }?.board
+        val r = v.real?.takeIf { it.catching || it.edit }?.board
         if (r != caught) {
             catcher?.let { try { wm.removeView(it) } catch (_: Exception) {} }; catcher = null; caught = r
-            if (r != null) catcher = view { Catcher(ui.shown.real, acts.real) }.also {
+            if (r != null) catcher = view { Catcher(ui.shown.real, acts.real, acts.erase) }.also {
                 wm.addView(it, params(r.width().toInt(), r.height().toInt(), 0).apply { x = r.left.toInt(); y = r.top.toInt() })
             }
         }
+        val e = v.real?.takeIf { it.edit }
+        if (e == null) { bar?.let { try { wm.removeView(it) } catch (_: Exception) {} }; bar = null }
+        else if (bar == null) bar = view { ui.shown.real?.let { EditBar(it, acts) } }.also { wm.addView(it, params(-1, -2, 0).apply { gravity = Gravity.BOTTOM }) }
         val l = v.lining
         if (l == null) { grid?.let { try { wm.removeView(it) } catch (_: Exception) {} }; grid = null }
         else if (grid == null) {

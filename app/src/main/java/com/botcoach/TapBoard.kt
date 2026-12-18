@@ -51,9 +51,7 @@ fun TapBoard(h: Hand, tap: (Int) -> Unit) = Box(
             val light = ((i and 7) + (i shr 3)) % 2 == 0; val lit = q == h.pick || (h.last != null && (q == h.last.from || q == h.last.to))
             drawRect(Color(if (lit) (if (light) 0xFFF5F682 else 0xFFB9CA43) else if (light) 0xFFEBECD0 else 0xFF739552), at, Size(s + 1, s + 1))
             val t = h.b[q].toInt()
-            if (t != 0) with(Pieces) {
-                piece(abs(t), at + Offset(s * 0.06f, s * 0.06f), s * 0.88f, Color(if (t > 0) 0xFFF9F9F9 else 0xFF565352), Color(if (t > 0) 0xFF6B6966 else 0xFF2E2C2A))
-            }
+            if (t != 0) with(Sprites) { square(t, at, s) }
             if (q in h.targets) drawCircle(Color(0x59000000), s * 0.17f, at + Offset(s / 2, s / 2))
         }
     }

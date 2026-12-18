@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,7 +46,15 @@ class Real(
     val board: RectF, val catching: Boolean, val own: Boolean,   // catching: your next taps are a move; own: the first one is yours
     val first: Int? = null, val whiteBottom: Boolean = true,     // the square tapped first, as a screen square (0 = top-left)
     val ghost: ByteArray? = null,                                // where Bot Coach thinks the pieces are, drawn as half see-through pieces while catching
-)
+    val moverWhite: Boolean = true,                              // whose move the taps are: the frame takes that side's color
+    val edit: Boolean = false, val brush: Int = 0, val editWhite: Boolean = true,   // unlocked: pieces go anywhere; brush: a piece to place, or ERASE
+) { companion object { const val ERASE = 99 } }
+
+/** The two sides' colors, for buttons and frames: a face and the ink on it. */
+object Side {
+    fun face(white: Boolean) = if (white) Color(0xFFF2F1EE) else Color(0xFF262421)
+    fun ink(white: Boolean) = if (white) Color(0xFF262421) else Color(0xFFF2F1EE)
+}
 
 /** Where Chess.com's board is on the screen, saved with the screen size it was lined up on. */
 object Spot {
@@ -69,7 +81,12 @@ object Spot {
 @Composable
 fun LineUp(start: RectF, full: Float, done: (RectF) -> Unit, cancel: () -> Unit) = Box(Modifier.fillMaxSize()) {
     var r by remember(start) { mutableStateOf(start) }
-    Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
+    val view = LocalView.current
+    var origin by remember { mutableStateOf<IntArray?>(null) }        // where this window starts on screen: the saved place is in screen pixels
+    fun step(dx: Float, dy: Float, ds: Float) { r = RectF(r.left + dx - ds / 2, r.top + dy - ds / 2, r.right + dx + ds / 2, r.bottom + dy + ds / 2) }
+    Canvas(Modifier.fillMaxSize().onGloballyPositioned {
+        if (origin == null) { val l = IntArray(2); view.getLocationOnScreen(l); origin = l; r = RectF(start).apply { offset(-l[0].toFloat(), -l[1].toFloat()) } }
+    }.pointerInput(Unit) {
         detectTransformGestures { c, pan, zoom, _ ->
             val s = (r.width() * zoom).coerceIn(size.width * 0.3f, size.width * 1.05f)
             val x = c.x - (c.x - r.left) * s / r.width() + pan.x; val y = c.y - (c.y - r.top) * s / r.width() + pan.y
@@ -93,37 +110,77 @@ fun LineUp(start: RectF, full: Float, done: (RectF) -> Unit, cancel: () -> Unit)
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Line up the board", color = Tone.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Note("Drag the grid and pinch it until each square sits on one of Chess.com's. Bot Coach remembers it, so this is once.")
+        Note("Drag the grid and pinch it until each square sits on one of Chess.com's, then fine-tune with the arrows. Bot Coach remembers it.")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val k = 2f
+            for ((label, d) in listOf("\u2190" to Triple(-k, 0f, 0f), "\u2192" to Triple(k, 0f, 0f), "\u2191" to Triple(0f, -k, 0f), "\u2193" to Triple(0f, k, 0f), "\u2212" to Triple(0f, 0f, -k), "+" to Triple(0f, 0f, k)))
+                LipButton(label, Modifier.weight(1f), main = false) { step(d.first, d.second, d.third) }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LipButton("Full width", Modifier.weight(1f), main = false) { r = RectF(0f, r.top, full, r.top + full) }
+            LipButton("Full width", Modifier.weight(1f), main = false) { val o = origin?.get(0)?.toFloat() ?: 0f; r = RectF(-o, r.top, full - o, r.top + full) }
             LipButton("Cancel", Modifier.weight(1f), main = false, onClick = cancel)
-            LipButton("Done", Modifier.weight(1f)) { done(r) }
+            LipButton("Done", Modifier.weight(1f)) { val o = origin ?: intArrayOf(0, 0); done(RectF(r).apply { offset(o[0].toFloat(), o[1].toFloat()) }) }
         }
     }
 }
 
-/** Over Chess.com's board while you tap a move in: a blue frame, ghost pieces where Bot Coach thinks they are (only noticeable where Chess.com's don't match), and the first square you tapped. */
+/**
+ * Over Chess.com's board while you tap a move in, or while it's unlocked. Tapping: a frame in the color of the side moving, and
+ * ghost pieces in Chess.com's own look where Bot Coach thinks they are, half see-through, so only a mismatch shows. Unlocked:
+ * Bot Coach's pieces drawn small in each square's corner, so you can see both and fix them.
+ */
 @Composable
-fun Catcher(r: Real?, tap: (Int) -> Unit) = Canvas(Modifier.fillMaxSize().pointerInput(r?.whiteBottom) {
-    detectTapGestures { p ->
-        val x = (p.x * 8 / size.width).toInt().coerceIn(0, 7); val y = (p.y * 8 / size.height).toInt().coerceIn(0, 7)
-        tap(Vision.screen(y * 8 + x, r?.whiteBottom ?: true))
-    }
+fun Catcher(r: Real?, tap: (Int) -> Unit, hold: (Int) -> Unit = {}) = Canvas(Modifier.fillMaxSize().pointerInput(r?.whiteBottom) {
+    fun at(p: Offset) = Vision.screen(((p.y * 8 / size.height).toInt().coerceIn(0, 7)) * 8 + (p.x * 8 / size.width).toInt().coerceIn(0, 7), r?.whiteBottom ?: true)
+    detectTapGestures(onLongPress = { hold(at(it)) }) { tap(at(it)) }
 }) {
-    val q = size.width / 8; val blue = Color(0xFF4FA3F7)
+    val q = size.width / 8
     r?.ghost?.let { g ->
         for (i in 0..63) {
             val t = g[Vision.screen(i, r.whiteBottom)].toInt(); if (t == 0) continue
-            with(Pieces) {
-                // Full size and in the piece's own colors, half see-through: over the same real piece it almost disappears,
-                // and where Chess.com has no such piece it shows as a gray ghost.
-                piece(kotlin.math.abs(t), Offset((i and 7) * q + q * 0.06f, (i shr 3) * q + q * 0.06f), q * 0.88f,
-                    Color(if (t > 0) 0x80F9F9F9 else 0x80565352), Color(if (t > 0) 0x806B6966 else 0x802E2C2A))
+            val x = (i and 7) * q; val y = (i shr 3) * q
+            with(Sprites) {
+                if (r.edit) { drawCircle(Color(0xB0807E7A), q * 0.25f, Offset(x + q * 0.74f, y + q * 0.74f)); square(t, Offset(x + q * 0.52f, y + q * 0.52f), q * 0.44f) }
+                else square(t, Offset(x, y), q, 0.5f)
             }
         }
     }
-    r?.first?.let { f -> drawRect(Color(0x664FA3F7), Offset((f and 7) * q, (f shr 3) * q), Size(q, q)); drawRect(blue, Offset((f and 7) * q, (f shr 3) * q), Size(q, q), style = Stroke(3.dp.toPx())) }
-    drawRect(blue, Offset.Zero, size, style = Stroke(4.dp.toPx()))
+    val face = if (r?.edit == true) Color(0xFF81B64C) else Side.face(r?.moverWhite ?: true); val ink = if (r?.edit == true) Color(0xFF1B1A18) else Side.ink(r?.moverWhite ?: true)
+    r?.first?.let { f ->
+        val o = Offset((f and 7) * q, (f shr 3) * q)
+        drawRect(face.copy(alpha = 0.4f), o, Size(q, q)); drawRect(ink, o, Size(q, q), style = Stroke(5.dp.toPx())); drawRect(face, o, Size(q, q), style = Stroke(3.dp.toPx()))
+    }
+    drawRect(ink, Offset.Zero, size, style = Stroke(6.dp.toPx())); drawRect(face, Offset.Zero, size, style = Stroke(4.dp.toPx()))
+}
+
+/** Below the board while it's unlocked: pieces to place, who moves next, and Lock. */
+@Composable
+fun EditBar(r: Real, a: Acts) = Column(
+    Modifier.navigationBarsPadding().padding(10.dp).fillMaxWidth()
+        .background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Text("Tap a piece, then its square. Or pick one here and tap squares. Hold a square to empty it.", color = Tone.Faint, fontSize = 12.sp, lineHeight = 15.sp)
+    for (white in listOf(true, false)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (k in 6 downTo 1) {
+            val t = if (white) k else -k; val on = r.brush == t
+            Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(7.dp)).background(if (on) Color(0xFF81B64C) else Color(0xFFEBECD0)).clickable { a.brush(if (on) 0 else t) },
+                contentAlignment = Alignment.Center) { Canvas(Modifier.size(32.dp)) { with(Sprites) { square(t, Offset.Zero, size.width) } } }
+        }
+        if (white) { val on = r.brush == Real.ERASE
+            Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(7.dp)).background(if (on) Color(0xFFCA3431) else Tone.Raised).clickable { a.brush(if (on) 0 else Real.ERASE) },
+                contentAlignment = Alignment.Center) { Text("\u2715", color = Tone.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold) } }
+        else Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(7.dp)).background(Tone.Raised).clickable { a.setup() }, contentAlignment = Alignment.Center) {
+            Text("Start", color = Tone.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (white in listOf(true, false)) Box(
+            Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(7.dp)).background(if (r.editWhite == white) Side.face(white) else Tone.Raised).clickable { a.next(white) },
+            contentAlignment = Alignment.Center,
+        ) { Text(if (white) "White next" else "Black next", color = if (r.editWhite == white) Side.ink(white) else Tone.Soft, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        LipButton("Cancel", Modifier.weight(1f), main = false, onClick = a.relock)
+        LipButton("Lock", Modifier.weight(1f), onClick = a.lock)
+    }
 }
 
 /** The card for a game on Chess.com's board: what to do now, and the less common buttons. Hold the floating button to open it. */
@@ -132,10 +189,10 @@ fun RealCard(s: Shown, h: Hand, r: Real, a: Acts) {
     val title = when {
         s.result != null -> s.result
         h.promote -> "Promotes to"
-        r.catching && r.own && s.yours -> "Tap your move on the board"
-        r.catching -> "Tap the bot's move on the board"
-        !s.yours -> "Tap the button, then the bot's move"
-        s.move != null && s.help == Help.ARROW -> "Play ${s.move}, then tap the button"
+        r.edit -> "Unlocked"
+        r.catching -> "Tap ${if (r.moverWhite) "White" else "Black"}'s move on the board"
+        !s.yours -> "Tap Bot moved, then its move"
+        s.move != null && s.help == Help.ARROW -> "Play ${s.move}, then tap Bot moved"
         else -> "Your turn"
     }
     Text(title, color = Tone.Text, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
@@ -144,9 +201,9 @@ fun RealCard(s: Shown, h: Hand, r: Real, a: Acts) {
             Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Tone.Raised).clickable { a.promote(t) }.padding(8.dp), contentAlignment = Alignment.Center,
         ) { PieceIcon(t, 28.dp) }
     }
-    Note(s.note.ifEmpty { "Tap the two squares Chess.com lights up for the move, in either order. To castle, tap the king and where it lands." }, Tone.Faint)
+    Note(s.note.ifEmpty { "Tap the two squares Chess.com lights up for the move, in either order. Played something other than the arrow? Tap your move first. To castle, tap the king and where it lands. Unlock moves any piece anywhere, for a custom start or to fix a mistake." }, Tone.Faint)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LipButton("I played another", Modifier.weight(1f), main = false, enabled = s.yours && s.result == null, onClick = a.other)
+        LipButton("Unlock board", Modifier.weight(1f), main = false, onClick = a.unlock)
         LipButton("Undo", Modifier.weight(1f), main = false, enabled = h.canUndo, onClick = a.undo)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

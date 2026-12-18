@@ -32,14 +32,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         update = Updater.installed(this).let { (n, c) -> "Version $n (build $c)" }
         setContent {
-            val s = saved.let { Setup(on, engine, update, checking, prefs.help, prefs.bar, prefs.badges, prefs.arrow, prefs.simple, prefs.report.isNotEmpty(), prefs.onBoard, prefs.spot.isNotEmpty(), prefs.sides) }
+            val s = saved.let { Setup(on, engine, update, checking, prefs.help, prefs.bar, prefs.badges, prefs.arrow, prefs.simple, prefs.report.isNotEmpty(), prefs.onBoard, prefs.spot.isNotEmpty(), prefs.sides, prefs.pieces) }
             SettingsScreen(s, SetupActs(
                 access = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                 info = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) },
                 test = ::test, chess = ::chess, update = ::update,
                 help = { prefs.help = it; saved++ }, bar = { prefs.bar = it; saved++ }, badges = { prefs.badges = it; saved++ }, arrow = { prefs.arrow = it; saved++ },
                 simple = { prefs.simple = it; saved++ },
-                onBoard = { prefs.onBoard = it; saved++ }, sides = { prefs.sides = it; saved++ }, forget = { prefs.spot = ""; saved++ },
+                onBoard = { prefs.onBoard = it; saved++ }, sides = { prefs.sides = it; saved++ }, pieces = { prefs.pieces = it; saved++ }, forget = { prefs.spot = ""; saved++ },
                 report = { Report.share(this)?.let(::startActivity) },
             ))
         }

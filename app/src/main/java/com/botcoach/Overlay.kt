@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -67,11 +68,13 @@ class Acts(
     val hand: () -> Unit = {}, val color: (Boolean) -> Unit = {}, val square: (Int) -> Unit = {}, val promote: (Int) -> Unit = {}, val undo: () -> Unit = {}, val size: () -> Unit = {},
     val hold: () -> Unit = {}, val catch: () -> Unit = {}, val real: (Int) -> Unit = {}, val other: () -> Unit = {}, val line: () -> Unit = {}, val mini: () -> Unit = {},
     val lined: (android.graphics.RectF) -> Unit = {}, val unline: () -> Unit = {},
+    val unlock: () -> Unit = {}, val lock: () -> Unit = {}, val relock: () -> Unit = {}, val brush: (Int) -> Unit = {}, val setup: () -> Unit = {}, val next: (Boolean) -> Unit = {},
+    val erase: (Int) -> Unit = {},
 )
 
 @Composable
 fun Overlay(ui: Ui, a: Acts) = Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Pill(ui.shown, a)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill(ui.shown, a); Action(ui.shown, a) }
     if (ui.open) Column(
         Modifier.width((ui.shown.hand?.takeIf { ui.shown.real == null }?.let { Hand.WIDTHS[it.size] + 28 } ?: 304).dp).background(Tone.Back, RoundedCornerShape(14.dp)).border(1.dp, Tone.Line, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -83,7 +86,7 @@ fun Overlay(ui: Ui, a: Acts) = Column(Modifier.padding(4.dp), verticalArrangemen
 @Composable
 private fun Pill(s: Shown, a: Acts) {
     val shape = RoundedCornerShape(11.dp)
-    val color = when (s.state) { State.ASK -> Color(0xFFB9791A); State.PERSON -> Color(0xFF9C3A31); else -> if (s.real?.catching == true) Color(0xFF2B6CB0) else Tone.Panel }
+    val color = when (s.state) { State.ASK -> Color(0xFFB9791A); State.PERSON -> Color(0xFF9C3A31); else -> if (s.real?.catching == true && s.result == null) Side.face(s.real.moverWhite) else Tone.Panel }
     Box(
         Modifier.background(Color(0xFF151412), shape).padding(bottom = 3.dp).background(color, shape).border(1.dp, Color(0x40FFFFFF), shape)
             .pointerInput(a) { detectTapGestures(onLongPress = { a.hold() }) { a.tap() } }
@@ -96,7 +99,8 @@ private fun Pill(s: Shown, a: Acts) {
                 State.PERSON -> { PieceIcon(1, 20.dp); Say("Off") }
                 State.ASK -> { PieceIcon(1, 20.dp); Say("Is this a bot?") }
                 State.ON -> when {
-                    s.result == null && s.real?.catching == true -> { PieceIcon(1, 20.dp); Say(if (s.real.own && s.yours) "Tap your move" else "Tap the bot's move") }
+                    s.result == null && s.real?.edit == true -> { PieceIcon(4, 20.dp, Tone.Green); Say("Unlocked") }
+                    s.result == null && s.real?.catching == true -> { val w = s.real.moverWhite; PieceIcon(1, 20.dp, Side.ink(w)); Say("Tap ${if (w) "White" else "Black"}'s move", Side.ink(w)) }
                     s.result != null -> { PieceIcon(6, 20.dp, if (s.result == "You won!") Tone.Green else Tone.Soft); Say(s.result) }
                     s.score.isEmpty() -> { Spinner(16.dp); Say("Thinking") }
                     else -> {
@@ -110,6 +114,23 @@ private fun Pill(s: Shown, a: Acts) {
             }
         }
     }
+}
+
+/** The one button that matters on Chess.com's board, next to the floating button: Bot moved (in the bot's color), Cancel, or Lock. */
+@Composable
+private fun Action(s: Shown, a: Acts) {
+    val r = s.real ?: return; if (s.state != State.ON || s.result != null) return
+    val shape = RoundedCornerShape(11.dp)
+    val (text, face, ink) = when {
+        r.edit -> Triple("Lock", Tone.Green, Color.White)
+        r.catching -> Triple("Cancel", Tone.Panel, Color.White)
+        else -> Triple("Bot moved", Side.face(!r.whiteBottom), Side.ink(!r.whiteBottom))
+    }
+    Box(
+        Modifier.background(Color(0xFF151412), shape).padding(bottom = 3.dp).background(face, shape).border(1.dp, Color(0x40FFFFFF), shape)
+            .clickable { if (r.edit) a.lock() else a.catch() }.height(36.dp).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 }
 
 @Composable private fun Say(t: String, c: Color = Color.White) = Text(t, color = c, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)

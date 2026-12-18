@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,13 +39,13 @@ import kotlin.math.abs
 class Setup(
     val on: Boolean, val engine: String, val update: String, val checking: Boolean,
     val help: Help, val bar: Boolean, val badges: Boolean, val arrow: Int, val simple: Boolean = false, val report: Boolean = false,
-    val onBoard: Boolean = true, val lined: Boolean = false, val sides: Boolean = true,
+    val onBoard: Boolean = true, val lined: Boolean = false, val sides: Boolean = true, val pieces: String = "neo",
 )
 
 class SetupActs(
     val access: () -> Unit = {}, val info: () -> Unit = {}, val test: () -> Unit = {}, val chess: () -> Unit = {}, val update: () -> Unit = {},
     val help: (Help) -> Unit = {}, val bar: (Boolean) -> Unit = {}, val badges: (Boolean) -> Unit = {}, val arrow: (Int) -> Unit = {}, val simple: (Boolean) -> Unit = {}, val report: () -> Unit = {},
-    val onBoard: (Boolean) -> Unit = {}, val forget: () -> Unit = {}, val sides: (Boolean) -> Unit = {},
+    val onBoard: (Boolean) -> Unit = {}, val forget: () -> Unit = {}, val sides: (Boolean) -> Unit = {}, val pieces: (String) -> Unit = {},
 )
 
 @Composable
@@ -95,6 +96,18 @@ fun SettingsScreen(s: Setup, a: SetupActs) = Box(Modifier.fillMaxSize().backgrou
             Toggle("Use Chess.com's own board", s.onBoard, a.onBoard)
             Note(if (s.onBoard) "Stockfish's move is drawn on Chess.com's board. After the bot replies, tap the floating button, then the two squares of its move. You line the board up once."
                 else "You tap the moves into a small board of Bot Coach's own.")
+            if (s.onBoard) {
+                Text("Chess.com piece set", color = Tone.Text, fontSize = 15.sp)
+                Note("Pick the one you use in Chess.com (Settings, Board and Pieces), so ghost pieces match it. Its pictures load from Chess.com the first time.", Tone.Faint)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Sprites.SETS.forEach { n ->
+                        val on = n == s.pieces
+                        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Tone.Green else Tone.Raised).clickable { a.pieces(n) }.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                            Text(n.replace('_', ' ').replaceFirstChar { it.uppercase() }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
             if (s.onBoard && s.lined) LipButton("Line up the board again", Modifier.fillMaxWidth(), main = false, onClick = a.forget)
         }
 

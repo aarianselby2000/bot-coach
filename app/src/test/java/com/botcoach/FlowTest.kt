@@ -148,6 +148,15 @@ class FlowTest {
         says("c1g5"); catch(); real("h8", "e8"); assertTrue("king and rook castle: ${played()}", played().endsWith("c1g5 e8g8"))
         c.acts.undo(); idle(); real("e8", "g8"); assertTrue("after undo it waits for the bot's move again: ${played()}", played().endsWith("c1g5 e8g8"))
         catch(); catch(); assertEquals("a second tap on the button stops catching", 10, c.track!!.moves.size); real("g1", "h1"); assertEquals(10, c.track!!.moves.size)
+        // You played something other than the arrow: your move is taken, then the bot's.
+        says("a2a3"); catch(); real("h2", "h3"); assertTrue(c.note, "you played h3" in c.note); real("d7", "d6"); assertTrue(played(), played().endsWith("e8g8 h2h3 d7d6"))
+        // Unlocked: pieces go anywhere, then Lock makes it the game.
+        c.acts.unlock(); idle(); real("d1", "d5"); c.acts.brush(-5); idle(); real("a6"); c.acts.brush(Real.ERASE); idle(); real("h7"); c.acts.erase(52); idle()
+        c.acts.next(false); idle(); c.acts.lock(); idle()
+        val now = c.track!!.now; assertEquals(c.note, 5, now.b[35].toInt()); assertEquals(0, now.b[3].toInt()); assertEquals(-5, now.b[40].toInt()); assertEquals(0, now.b[55].toInt()); assertEquals(0, now.b[52].toInt())
+        assertFalse("black to move", now.white); assertEquals(0, c.track!!.moves.size)
+        real("g7", "g6"); assertEquals("locked: the bot's move is taken right away", 1, c.track!!.moves.size)
+        c.acts.unlock(); idle(); c.acts.brush(6); idle(); real("a1"); c.acts.lock(); idle(); assertTrue(c.note, "one king" in c.note); c.acts.relock(); idle()
         assertNotNull(Spot.load(Spot.save(android.graphics.RectF(0f, 1f, 800f, 801f), 800, 1600), 800, 1600))
         assertNull("sideways: line up again", Spot.load(Spot.save(android.graphics.RectF(0f, 1f, 800f, 801f), 800, 1600), 1600, 800))
     }

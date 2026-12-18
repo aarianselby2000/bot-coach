@@ -28,6 +28,8 @@ class Prefs(c: Context) {
     var onBoard: Boolean get() = p.getBoolean("onBoard", true); set(v) = p.edit().putBoolean("onBoard", v).apply()
     /** Your arrow in your pieces' color and the bot's last move in its own, instead of the marker color. */
     var sides: Boolean get() = p.getBoolean("sides", true); set(v) = p.edit().putBoolean("sides", v).apply()
+    /** Chess.com's piece set, for ghost pieces that match the board. */
+    var pieces: String get() = p.getString("pieces", "neo") ?: "neo"; set(v) = p.edit().putString("pieces", v).apply()
     var arrow: Int get() = p.getInt("arrow", 0).coerceIn(0, ARROWS.size - 1); set(v) = p.edit().putInt("arrow", v).apply()
 
     companion object {

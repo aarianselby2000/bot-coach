@@ -75,12 +75,21 @@ class LookTest {
         game("real_arrow", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1), real = rr), "f3", "g5", null, null, null, false, "g8f6")
         game("real_arrow_black", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, real = rr), "f3", "g5", null, null, null, false, "g8f6", true)
         game("real_card", Shown(State.ON, score = "+0.4", yours = true, move = "Ng5", piece = 2, simple = true, hand = hand(true, 1, 21, 38, -1), real = rr), "f3", "g5", null, null, null, true)
-        val catching = Real(rr.board, true, false, Vision.screen(52, true), true, p.b.copyOf().also { it[62] = it[45]; it[45] = 0 })          // before the bot's Nf6
+        val catching = Real(rr.board, true, false, Vision.screen(62, true), true, p.b.copyOf().also { it[62] = it[45]; it[45] = 0 }, false)          // before the bot's Nf6
         shot("real_catch") {
             Box(Modifier.fillMaxSize().background(Tone.Back)) {
                 DemoBoard(p, 0, 8, 420f, 62 to 45)
-                Box(Modifier.offset(0.dp, 210.dp).size(412.dp)) { Catcher(catching) {} }
+                Box(Modifier.offset(0.dp, 210.dp).size(412.dp)) { Catcher(catching, {}) }
                 Box(Modifier.offset(8.dp, 40.dp)) { Overlay(Ui().apply { shown = Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 1, null, null, -1), real = catching) }, Acts()) }
+            }
+        }
+        val unlocked = Real(rr.board, false, false, Vision.screen(45, true), true, p.b.copyOf().also { it[62] = it[45]; it[45] = 0; it[3] = 0 }, true, true, -2, true)
+        shot("real_unlocked") {
+            Box(Modifier.fillMaxSize().background(Tone.Back)) {
+                DemoBoard(p, 0, 8, 420f, 62 to 45)
+                Box(Modifier.offset(0.dp, 210.dp).size(412.dp)) { Catcher(unlocked, {}) }
+                Box(Modifier.offset(8.dp, 40.dp)) { Overlay(Ui().apply { shown = Shown(State.ON, score = "+0.4", simple = true, hand = hand(false, 1, null, null, -1), real = unlocked) }, Acts()) }
+                Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { EditBar(unlocked, Acts()) }
             }
         }
         shot("lineup") { Box(Modifier.fillMaxSize().background(Tone.Back)) { DemoBoard(p, 0, 8, 420f, null); LineUp(RectF(40f, 370f, 800f, 1130f), 824f, {}, {}) } }
