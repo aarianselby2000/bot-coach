@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.sp
 class Real(
     val board: RectF, val catching: Boolean, val own: Boolean,   // catching: your next taps are a move; own: the first one is yours
     val first: Int? = null, val whiteBottom: Boolean = true,     // the square tapped first, as a screen square (0 = top-left)
-    val ghost: ByteArray? = null,                                // where Bot Coach thinks the pieces are, drawn see-through while catching
+    val ghost: ByteArray? = null,                                // where Bot Coach thinks the pieces are, drawn as half see-through pieces while catching
 )
 
 /** Where Chess.com's board is on the screen, saved with the screen size it was lined up on. */
@@ -102,7 +102,7 @@ fun LineUp(start: RectF, full: Float, done: (RectF) -> Unit, cancel: () -> Unit)
     }
 }
 
-/** Over Chess.com's board while you tap a move in: a blue frame, see-through pieces where Bot Coach thinks they are, and the first square you tapped. */
+/** Over Chess.com's board while you tap a move in: a blue frame, ghost pieces where Bot Coach thinks they are (only noticeable where Chess.com's don't match), and the first square you tapped. */
 @Composable
 fun Catcher(r: Real?, tap: (Int) -> Unit) = Canvas(Modifier.fillMaxSize().pointerInput(r?.whiteBottom) {
     detectTapGestures { p ->
@@ -115,8 +115,10 @@ fun Catcher(r: Real?, tap: (Int) -> Unit) = Canvas(Modifier.fillMaxSize().pointe
         for (i in 0..63) {
             val t = g[Vision.screen(i, r.whiteBottom)].toInt(); if (t == 0) continue
             with(Pieces) {
-                piece(kotlin.math.abs(t), Offset((i and 7) * q + q * 0.16f, (i shr 3) * q + q * 0.16f), q * 0.68f,
-                    Color(if (t > 0) 0x55E6FAFF else 0x55102A3A), Color(0xE65FD3FF))
+                // Full size and in the piece's own colors, half see-through: over the same real piece it almost disappears,
+                // and where Chess.com has no such piece it shows as a gray ghost.
+                piece(kotlin.math.abs(t), Offset((i and 7) * q + q * 0.06f, (i shr 3) * q + q * 0.06f), q * 0.88f,
+                    Color(if (t > 0) 0x80F9F9F9 else 0x80565352), Color(if (t > 0) 0x806B6966 else 0x802E2C2A))
             }
         }
     }
